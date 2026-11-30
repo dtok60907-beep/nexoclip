@@ -1687,7 +1687,7 @@ export default function ImageStudio({
                 {dropdownOpen === "model" && (
                   <PromptPopover
                     onClick={(e) => e.stopPropagation()}
-                    className="w-[calc(100vw-2rem)] md:w-[480px] max-w-md md:max-w-none max-h-[70vh]"
+                    className="w-auto sm:w-[440px] md:w-[480px] max-h-[65dvh] sm:max-h-[70vh]"
                   >
                     <PromptPopoverHeader>Model</PromptPopoverHeader>
                     <ModelDropdown

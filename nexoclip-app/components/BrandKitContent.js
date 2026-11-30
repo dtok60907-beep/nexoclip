@@ -2297,7 +2297,7 @@ export default function BrandKitContent({ onOpenDirector, onNavigate, onBack }) 
               <div className="bs-card-body">
                 <div className="bs-card-head">
                   <h2 className="bs-card-title">Products</h2>
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex flex-wrap items-center gap-1.5">
                     <AddBlockMenu
                       onAddBlock={(blk) => addSectionBlock('products', blk)}
                       onCreateSubpage={() => createNewSubpage('products', 'New Product')}
@@ -2363,7 +2363,7 @@ export default function BrandKitContent({ onOpenDirector, onNavigate, onBack }) 
                               <span>{prod.name.charAt(0).toUpperCase()}</span>
                             )}
                           </div>
-                          <div className="bs-product-body">
+                          <div className="bs-product-body min-w-0 flex-1">
                             <div className="bs-product-name">
                               {prod.name}
                               {prod.price ? <span className="ml-2 text-[11px] font-medium text-[#5b45f2]">{prod.price}</span> : null}
@@ -2446,7 +2446,7 @@ export default function BrandKitContent({ onOpenDirector, onNavigate, onBack }) 
               <div className="bs-card-body">
                 <div className="bs-card-head">
                   <h2 className="bs-card-title">Avatars</h2>
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex flex-wrap items-center gap-1.5">
                     <button
                       type="button"
                       className="bs-btn-add"
@@ -2550,7 +2550,7 @@ export default function BrandKitContent({ onOpenDirector, onNavigate, onBack }) 
               <div className="bs-card-body">
                 <div className="bs-card-head">
                   <h2 className="bs-card-title">Voices</h2>
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex flex-wrap items-center gap-1.5">
                     <button type="button" className="bs-btn-add" onClick={() => setVoicePickerOpen((v) => !v)}>
                       <Volume2 size={13} strokeWidth={2.2} />
                       <span>{voicePickerOpen ? 'Close Voice Studio' : 'Add ElevenLabs Voice'}</span>

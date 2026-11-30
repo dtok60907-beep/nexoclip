@@ -1012,9 +1012,10 @@
   -webkit-backdrop-filter: blur(8px);
   padding: 13px 26px;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 10px 12px;
   border-bottom: 1px solid rgba(239, 239, 242, 0.7);
 }
 
@@ -1223,9 +1224,10 @@
 
 .bs-card-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 16px;
+  gap: 10px 16px;
 }
 
 .bs-card-title {
@@ -1350,9 +1352,10 @@
 
 .bs-section-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 8px 10px;
   margin-bottom: 6px;
 }
 
@@ -1923,6 +1926,8 @@
   right: 0;
   bottom: 54px;
   width: min(360px, calc(100vw - 32px));
+  max-height: calc(100dvh - 140px);
+  overflow-y: auto;
   background: #FFFFFF;
   border: 1px solid var(--bs-control);
   border-radius: 16px;
@@ -2040,34 +2045,11 @@
 
 @media (max-width: 767px) {
   .bs-tree {
-    width: 184px;
-    margin: 8px 0 8px 8px;
-    border-left: 1px solid #EAEAEF;
-    border-radius: 14px;
-  }
-
-  .bs-bk-editor {
-    padding-left: 12px;
-  }
-
-  .bs-kv-row {
-    flex-direction: column;
-    gap: 2px;
-  }
-
-  .bs-kv-label {
-    flex: none;
-    padding-top: 2px;
-  }
-}
-
-@media (max-width: 639px) {
-  .bs-tree {
     position: fixed;
     top: 8px;
     bottom: 8px;
     left: 8px;
-    width: min(240px, calc(100vw - 40px));
+    width: min(260px, calc(100vw - 32px));
     height: auto;
     margin: 0;
     border-left: 1px solid #EAEAEF;
@@ -2083,6 +2065,20 @@
 
   .bs-tree-mobile-toggle {
     display: inline-flex;
+  }
+
+  .bs-bk-editor {
+    padding-left: 12px;
+  }
+
+  .bs-kv-row {
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .bs-kv-label {
+    flex: none;
+    padding-top: 2px;
   }
 
   .bs-topbar {
@@ -2103,8 +2099,8 @@
   }
 
   .bs-fab-wrap {
-    bottom: 144px;
-    right: 20px;
+    bottom: 24px;
+    right: 16px;
   }
 }
 

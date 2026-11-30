@@ -699,7 +699,7 @@ export function AddToFolderModal({ open, onClose, folderType, projectId, assetId
                       className="hidden"
                       onChange={e => { if (e.target.files) { handleFiles(e.target.files); setShowAssetPicker(false) } }}
                     />
-                    <div className="grid grid-cols-5 gap-1.5 max-h-32 overflow-y-auto">
+                    <div className="grid grid-cols-3 sm:grid-cols-5 gap-1.5 max-h-32 overflow-y-auto">
                       {availableAssets
                         .filter(a => !selectedAssets.find(s => s.id === a.id))
                         .map(asset => (
@@ -713,7 +713,7 @@ export function AddToFolderModal({ open, onClose, folderType, projectId, assetId
                           </button>
                         ))}
                       {availableAssets.filter(a => !selectedAssets.find(s => s.id === a.id)).length === 0 && (
-                        <div className="col-span-5 text-[10px] text-zinc-500 py-3 text-center">No more assets</div>
+                        <div className="col-span-3 sm:col-span-5 text-[10px] text-zinc-500 py-3 text-center">No more assets</div>
                       )}
                     </div>
                   </div>
@@ -732,7 +732,7 @@ export function AddToFolderModal({ open, onClose, folderType, projectId, assetId
                 />
               )}
 
-              <div className="flex items-center gap-2 pt-1">
+              <div className="flex flex-wrap items-center gap-2 pt-1">
                 {/* Delete <type> lives on the left when editing —
                     destructive, but no membership has to be touched first;
                     the folder items table has ON DELETE CASCADE. */}

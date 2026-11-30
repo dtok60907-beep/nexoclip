@@ -560,7 +560,7 @@ export default function AiInfluencerStudio({
               <p className="text-[11px] font-semibold text-[#5e5e72] uppercase tracking-wider mb-2.5 px-0.5">
                 {subcat.label}
               </p>
-              <div className="grid grid-cols-3 gap-2.5">
+              <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-3 gap-2.5">
                 {subcat.options?.map((opt) => {
                   const sel = selectedOptions[subcat.id] === opt.id;
                   return (
@@ -664,21 +664,21 @@ export default function AiInfluencerStudio({
         </div>
 
         {/* Preview area */}
-        <div className="flex-1 flex items-center justify-center p-6 lg:p-8 overflow-hidden">
+        <div className="flex-1 flex items-center justify-center p-4 sm:p-6 lg:p-8 overflow-hidden">
           <div
             className={`relative rounded-[22px] overflow-hidden flex items-center justify-center transition-all ${
               previewUrl || isGenerating
                 ? "bg-[#0f1117] border border-[#232838] shadow-[0_20px_50px_rgba(20,20,31,0.16)]"
-                : "bg-white border border-[#e6e7f0] shadow-[0_12px_36px_rgba(20,20,31,0.06)]"
+                : "bg-white border border-[#e6e7f0] shadow-[0_12px_36px_rgba(20,20,31,0.06)] min-h-[220px]"
             }`}
             style={{ aspectRatio: arMap[aspectRatio] ?? "3/4", maxHeight: "100%", maxWidth: "100%" }}
           >
             {isGenerating ? (
-              <div className="flex flex-col items-center gap-4 text-center px-8 py-12">
-                <div className="w-11 h-11 border-[3px] border-white/15 border-t-[#5b45f2] rounded-full animate-spin" />
+              <div className="flex flex-col items-center gap-3 text-center px-5 py-6 sm:px-8 sm:py-12">
+                <div className="w-10 h-10 sm:w-11 sm:h-11 border-[3px] border-white/15 border-t-[#5b45f2] rounded-full animate-spin" />
                 <div className="space-y-1">
-                  <p className="text-[14px] text-white font-semibold">Generating your AI influencer…</p>
-                  <p className="text-[12px] text-white/55">Crafting studio lighting and portrait details</p>
+                  <p className="text-[13.5px] sm:text-[14px] text-white font-semibold">Generating your AI influencer…</p>
+                  <p className="text-[11.5px] sm:text-[12px] text-white/55">Crafting studio lighting and portrait details</p>
                 </div>
               </div>
             ) : previewUrl ? (
@@ -695,15 +695,15 @@ export default function AiInfluencerStudio({
                 </button>
               </>
             ) : (
-              <div className="flex flex-col items-center gap-3 text-center px-8 py-12">
-                <div className="w-14 h-14 rounded-2xl bg-[#f2f0ff] border border-[#ddd7fe] text-[#5b45f2] flex items-center justify-center">
-                  <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+              <div className="flex flex-col items-center gap-2.5 sm:gap-3 text-center px-5 py-6 sm:px-8 sm:py-12">
+                <div className="w-11 h-11 sm:w-14 sm:h-14 rounded-2xl bg-[#f2f0ff] border border-[#ddd7fe] text-[#5b45f2] flex items-center justify-center">
+                  <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
                     <path d="M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2" /><circle cx="12" cy="7" r="4" />
                   </svg>
                 </div>
                 <div className="space-y-1">
-                  <p className="text-[15px] text-[#14141f] font-semibold tracking-tight">Your AI influencer lives here</p>
-                  <p className="text-[12.5px] text-[#5e5e72] leading-relaxed max-w-[240px]">
+                  <p className="text-[14px] sm:text-[15px] text-[#14141f] font-semibold tracking-tight">Your AI influencer lives here</p>
+                  <p className="text-[12px] sm:text-[12.5px] text-[#5e5e72] leading-relaxed max-w-[240px]">
                     Pick traits in the builder or click Shuffle, then generate your character.
                   </p>
                 </div>
@@ -774,7 +774,7 @@ export default function AiInfluencerStudio({
         </div>
 
         {/* Gallery scroll */}
-        <div className="flex-1 overflow-y-auto custom-scrollbar p-3 space-y-2.5">
+        <div className="flex-1 overflow-y-auto custom-scrollbar p-3">
           {history.length === 0 ? (
             <div className="flex flex-col items-center justify-center h-40 text-center px-3">
               <div className="w-10 h-10 rounded-xl bg-[#f6f6fa] border border-[#e6e7f0] text-[#7a7b90] flex items-center justify-center mb-2.5">
@@ -785,7 +785,8 @@ export default function AiInfluencerStudio({
               <p className="text-[11.5px] text-[#7a7b90] leading-relaxed">Generated characters<br />appear here</p>
             </div>
           ) : (
-            history.map((item, idx) => (
+            <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-1 gap-2.5">
+            {history.map((item, idx) => (
               <div
                 key={item.ts}
                 role="button"
@@ -835,7 +836,8 @@ export default function AiInfluencerStudio({
                   #{history.length - idx}
                 </div>
               </div>
-            ))
+            ))}
+            </div>
           )}
         </div>
       </div>

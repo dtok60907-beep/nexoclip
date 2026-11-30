@@ -129,7 +129,7 @@ export function GenerationSettingsPanel({ node, onClose, onPatch }: Props) {
   }
 
   return (
-    <aside className="dock-popover-enter absolute right-4 top-4 z-40 w-[332px] select-none rounded-[20px] border border-zinc-200/95 bg-white/98 p-4 text-zinc-900 shadow-[0_16px_44px_rgba(15,15,20,0.12)]">
+    <aside className="dock-popover-enter absolute right-2 top-2 sm:right-4 sm:top-4 z-40 w-[min(332px,calc(100vw-1rem))] max-h-[calc(100dvh-132px)] overflow-y-auto select-none rounded-[20px] border border-zinc-200/95 bg-white/98 p-3.5 sm:p-4 text-zinc-900 shadow-[0_16px_44px_rgba(15,15,20,0.12)]">
       {/* Header */}
       <div className="flex items-center justify-between border-b border-zinc-100 pb-3">
         <div className="flex items-center gap-2.5">
@@ -187,7 +187,7 @@ export function GenerationSettingsPanel({ node, onClose, onPatch }: Props) {
           </button>
 
           {modelOpen ? (
-            <div className={`${POPOVER_CARD} absolute right-[calc(100%+10px)] top-0 z-50 w-[370px]`}>
+            <div className={`${POPOVER_CARD} mt-2 w-full md:mt-0 md:absolute md:right-[calc(100%+10px)] md:top-0 z-50 md:w-[370px]`}>
               <div className="border-b border-zinc-100 p-2.5">
                 <div className="flex items-center gap-2 rounded-[10px] border border-zinc-200 bg-[#f5f5f7] px-2.5 py-2 text-zinc-400">
                   <Search size={14} strokeWidth={1.8} />

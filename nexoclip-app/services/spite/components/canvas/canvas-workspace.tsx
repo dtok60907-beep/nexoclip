@@ -1797,7 +1797,7 @@ function CanvasInner({ projectId }: { projectId: string }) {
 
   return (
     <CanvasCollaborationProvider value={collaborationValue}>
-      <div className="spite-canvas-shell flex flex-col h-screen bg-[#f5f5f7] overflow-hidden">
+      <div className="spite-canvas-shell flex flex-col h-dvh bg-[#f5f5f7] overflow-hidden">
       {/* Covers the canvas until its content has synced from the server. */}
       <CanvasLoadingScreen ready={realtime.initialSyncComplete} />
       <GenerationGalleryHost nodes={allNodes as Array<{ id: string; data?: unknown }>} />
@@ -1934,7 +1934,7 @@ function CanvasInner({ projectId }: { projectId: string }) {
                   maskColor="rgba(24,24,27,0.07)"
                   nodeColor="rgba(113,113,122,0.45)"
                   position="bottom-right"
-                  className="!bottom-14 !right-4"
+                  className="!hidden md:!block !bottom-14 !right-4"
                 />
               )}
             </ReactFlow>
@@ -1965,8 +1965,8 @@ function CanvasInner({ projectId }: { projectId: string }) {
           />
         ) : null}
         {(activeTool === 'pen' || activeTool === 'eraser') && !readOnly ? (
-          <div className="pointer-events-none absolute bottom-[78px] left-1/2 z-30 -translate-x-1/2">
-            <div className="dock-popover-enter pointer-events-auto flex items-center gap-2 rounded-[14px] border border-zinc-800 bg-[#1c1c1e]/95 px-3 py-1.5 shadow-[0_8px_28px_rgba(0,0,0,0.45)]" aria-label="Pen settings">
+          <div className="pointer-events-none absolute bottom-[78px] left-1/2 z-30 max-w-[calc(100vw-1rem)] -translate-x-1/2">
+            <div className="dock-popover-enter pointer-events-auto flex flex-wrap items-center justify-center gap-1.5 sm:flex-nowrap sm:gap-2 rounded-[14px] border border-zinc-800 bg-[#1c1c1e]/95 px-2.5 sm:px-3 py-1.5 shadow-[0_8px_28px_rgba(0,0,0,0.45)]" aria-label="Pen settings">
               {PEN_COLORS.map((color) => (
                 <button
                   key={color}
@@ -2033,7 +2033,7 @@ function CanvasInner({ projectId }: { projectId: string }) {
         {!minimapOpen && (
           <button
             onClick={() => setMinimapOpen(true)}
-            className="absolute bottom-14 right-4 z-20 glass flex items-center justify-center w-8 h-8 rounded-[10px] text-muted-foreground hover:text-foreground transition-colors"
+            className="hidden md:flex absolute bottom-14 right-4 z-20 glass items-center justify-center w-8 h-8 rounded-[10px] text-muted-foreground hover:text-foreground transition-colors"
             title="Show minimap"
           >
             <MapIcon size={15} strokeWidth={1.75} />
@@ -2044,7 +2044,7 @@ function CanvasInner({ projectId }: { projectId: string }) {
         {minimapOpen && (
           <button
             onClick={() => setMinimapOpen(false)}
-            className="absolute bottom-[118px] right-4 z-20 glass flex items-center justify-center w-5 h-5 rounded text-muted-foreground hover:text-foreground transition-colors"
+            className="hidden md:flex absolute bottom-[118px] right-4 z-20 glass items-center justify-center w-5 h-5 rounded text-muted-foreground hover:text-foreground transition-colors"
             title="Hide minimap"
           >
             <CloseIcon size={11} strokeWidth={2} />
@@ -2153,7 +2153,11 @@ function CanvasInner({ projectId }: { projectId: string }) {
             />
             <div
               className="fixed z-50 flex flex-col gap-0.5 rounded-xl border border-white/10 bg-[#12141c]/98 p-1 shadow-2xl backdrop-blur-xl"
-              style={{ left: pendingConnection.x, top: pendingConnection.y, transform: 'translate(-50%, 8px)' }}
+              style={{
+                left: typeof window !== 'undefined' ? Math.max(96, Math.min(pendingConnection.x, window.innerWidth - 96)) : pendingConnection.x,
+                top: typeof window !== 'undefined' ? Math.max(56, Math.min(pendingConnection.y, window.innerHeight - 120)) : pendingConnection.y,
+                transform: 'translate(-50%, 8px)',
+              }}
             >
               {canImage && (
                 <button

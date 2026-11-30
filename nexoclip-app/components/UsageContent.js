@@ -779,6 +779,7 @@ export default function UsageContent({ workspaceId, onBalanceChange, onTopUp, on
             </div>
 
             {breakdownRows.length > 0 ? (
+              <div className="nx-ub-mini-table-wrap">
               <table className="nx-ub-mini-table">
                 <thead>
                   <tr>
@@ -813,6 +814,7 @@ export default function UsageContent({ workspaceId, onBalanceChange, onTopUp, on
                   })}
                 </tbody>
               </table>
+              </div>
             ) : (
               <div className="nx-ub-empty">
                 <span className="nx-ub-empty-icon">

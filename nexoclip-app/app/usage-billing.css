@@ -743,8 +743,15 @@
 .nx-ub-delta.is-muted { color: var(--nx-ub-muted); }
 
 /* Breakdown Mini Table */
+.nx-ub-mini-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
 .nx-ub-mini-table {
   width: 100%;
+  min-width: 440px;
   margin-top: 16px;
   border-collapse: collapse;
   font-size: 12.5px;
@@ -2137,6 +2144,29 @@
   }
   .nx-pm-plan-desc {
     min-height: 0;
+  }
+}
+
+@media (max-width: 540px) {
+  .nx-pm-dialog {
+    padding: 16px 14px 20px;
+  }
+  .nx-pm-topbar {
+    grid-template-columns: 32px minmax(0, 1fr) 32px;
+    gap: 6px;
+  }
+  .nx-pm-close {
+    width: 32px;
+    height: 32px;
+  }
+  .nx-pm-mode-switch {
+    max-width: 100%;
+    overflow-x: auto;
+  }
+  .nx-pm-mode-btn {
+    padding: 6px 10px;
+    font-size: 12px;
+    white-space: nowrap;
   }
 }
 

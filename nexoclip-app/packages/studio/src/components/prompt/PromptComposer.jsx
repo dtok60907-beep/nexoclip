@@ -33,10 +33,10 @@ const MEDIA_CONTROL_LAYOUT_CLASS =
   "nx-prompt-media w-10 h-10 shrink-0 rounded-xl border transition-all flex items-center justify-center relative overflow-hidden group focus:outline-none focus-visible:border-[#5b45f2] focus-visible:ring-2 focus-visible:ring-[#5b45f2]/20";
 
 const DEFAULT_POPOVER_POSITION_CLASS =
-  "absolute bottom-[calc(100%+12px)] left-0 z-50";
+  "fixed inset-x-3 bottom-24 z-50 sm:inset-x-auto sm:absolute sm:bottom-[calc(100%+12px)] sm:left-0";
 
 const DEFAULT_POPOVER_CLASS =
-  "nx-prompt-popover bg-white rounded-2xl p-3 shadow-[0_18px_48px_rgba(20,20,31,0.14),0_2px_8px_rgba(20,20,31,0.06)] border border-[#e6e7f0] min-w-[176px] max-h-[44vh] overflow-y-auto custom-scrollbar text-[#14141f]";
+  "nx-prompt-popover bg-white rounded-2xl p-3 shadow-[0_18px_48px_rgba(20,20,31,0.14),0_2px_8px_rgba(20,20,31,0.06)] border border-[#e6e7f0] min-w-[176px] max-w-[calc(100vw-1.5rem)] max-h-[60dvh] sm:max-h-[44vh] overflow-y-auto custom-scrollbar text-[#14141f]";
 
 function joinClasses(...classes) {
   return classes.filter(Boolean).join(" ");

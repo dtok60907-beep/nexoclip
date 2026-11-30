@@ -716,11 +716,18 @@ export const LeftToolbar = memo(function LeftToolbar({
         />
         
         {/* Modal */}
-        <div data-tour="assets-expanded" className="fixed inset-8 z-50 bg-card rounded-2xl border border-border/30 flex overflow-hidden shadow-2xl">
+        <div data-tour="assets-expanded" className="fixed inset-2 sm:inset-4 lg:inset-8 z-50 bg-card rounded-2xl border border-border/30 flex flex-col md:flex-row overflow-hidden shadow-2xl">
           {/* Left Sidebar */}
-          <div className="w-56 border-r border-border/30 flex flex-col bg-card">
-            <div className="px-4 py-3 border-b border-border/30">
+          <div className="w-full md:w-56 max-h-40 md:max-h-none shrink-0 border-b md:border-b-0 md:border-r border-border/30 flex flex-col bg-card">
+            <div className="flex items-center justify-between px-4 py-3 border-b border-border/30">
               <span className="text-xs font-mono text-muted-foreground/60 uppercase tracking-wider">Creations</span>
+              <button
+                onClick={handleCloseHistory}
+                className="lg:hidden w-7 h-7 rounded-full flex items-center justify-center bg-card border border-border/30 hover:bg-white/10 text-foreground transition-colors"
+                aria-label="Close assets modal"
+              >
+                <X size={15} />
+              </button>
             </div>
 
             {/* Navigation. Filter tabs in the header switch between
@@ -850,10 +857,10 @@ export const LeftToolbar = memo(function LeftToolbar({
             // folders + category overviews have nothing to filter by media type.
             const showFilterTabs = expandedView.kind === 'history' || expandedView.kind === 'uploads'
             return (
-          <div className="flex-1 flex flex-col">
+          <div className="flex-1 min-w-0 min-h-0 flex flex-col">
             {/* Header */}
-            <div className="flex items-center justify-between px-6 py-4 border-b border-border/30 gap-4">
-              <div className="flex items-center gap-4 min-w-0">
+            <div className="flex flex-wrap items-center justify-between px-3 py-3 sm:px-6 sm:py-4 border-b border-border/30 gap-2.5 sm:gap-4">
+              <div className="flex flex-wrap items-center gap-2 sm:gap-4 min-w-0">
                 {/* Breadcrumb back-to-category from a folder view */}
                 {activeFolder && categoryLabel && (
                   <button
@@ -864,16 +871,16 @@ export const LeftToolbar = memo(function LeftToolbar({
                     {categoryLabel}
                   </button>
                 )}
-                <h2 className="text-lg font-semibold text-foreground truncate">
+                <h2 className="text-base sm:text-lg font-semibold text-foreground truncate">
                   {headerTitle}
                 </h2>
                 {showFilterTabs && (
-                  <div className="flex gap-1">
+                  <div className="flex flex-wrap gap-1">
                     {(['all', 'image', 'video', 'audio', 'uploads'] as const).map((filter) => (
                       <button
                         key={filter}
                         onClick={() => setHistoryFilter(filter)}
-                        className={`px-3 py-1.5 rounded-md text-xs transition-colors ${
+                        className={`px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-md text-xs transition-colors ${
                           historyFilter === filter
                             ? 'bg-accent/20 text-accent'
                             : 'text-muted-foreground hover:text-foreground hover:bg-white/5'
@@ -885,8 +892,8 @@ export const LeftToolbar = memo(function LeftToolbar({
                   </div>
                 )}
               </div>
-              <div className="flex items-center gap-3">
-                <div className="flex items-center gap-2 px-4 py-2 rounded-lg bg-input border border-border/50 w-64">
+              <div className="flex flex-wrap items-center gap-2 sm:gap-3 w-full sm:w-auto">
+                <div className="flex flex-1 sm:flex-none items-center gap-2 px-3 sm:px-4 py-1.5 sm:py-2 rounded-lg bg-input border border-border/50 sm:w-56 lg:w-64">
                   <MagnifyingGlass size={14} className="text-muted-foreground/60" />
                   <input
                     type="text"
@@ -1256,7 +1263,7 @@ export const LeftToolbar = memo(function LeftToolbar({
                     <h3 className="text-sm text-muted-foreground/60 mb-3">
                       {monthYear}
                     </h3>
-                    <div className="grid grid-cols-7 gap-3">
+                    <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-5 xl:grid-cols-7 gap-2.5 sm:gap-3">
                       {monthAssets.map(asset => {
                         const isSel = selectedAssetIds.has(asset.id)
                         return (
@@ -1320,11 +1327,8 @@ export const LeftToolbar = memo(function LeftToolbar({
             )
           })()}
 
-          {/* Right Detail Panel. Widened from w-72 (288px) to w-[480px]
-              so the video preview is actually watchable without going
-              fullscreen — at the old width the preview was ~162px tall
-              which is too small to review motion. */}
-          <div className="w-[480px] border-l border-border/30 flex flex-col bg-card">
+          {/* Right Detail Panel. Responsive: full-width bottom sheet on mobile/tablet when selected, fixed 420-480px side panel on desktop. */}
+          <div className={`${selectedGenAsset ? 'flex' : 'hidden lg:flex'} w-full lg:w-[400px] xl:w-[480px] max-h-[48vh] lg:max-h-none shrink-0 border-t lg:border-t-0 lg:border-l border-border/30 flex-col bg-card`}>
             {/* Close button */}
             <div className="flex justify-end px-4 py-3">
               <button
@@ -1554,7 +1558,7 @@ export const LeftToolbar = memo(function LeftToolbar({
   // COMPACT ASSETS PANEL VIEW (current sidebar panel)
   if (historyOpen) {
     return (
-      <div data-tour="assets-panel" className="absolute left-3 top-3 bottom-3 z-20 glass rounded-2xl w-80 flex flex-col overflow-hidden">
+      <div data-tour="assets-panel" className="absolute left-2 sm:left-3 top-2 sm:top-3 bottom-20 sm:bottom-3 z-20 glass rounded-2xl w-[min(320px,calc(100vw-1rem))] flex flex-col overflow-hidden">
         {/* Header */}
         <div className="flex items-center justify-between px-4 py-3 border-b border-border/30">
           <h2 className="text-sm font-semibold text-foreground">Assets</h2>
@@ -1779,7 +1783,7 @@ export const LeftToolbar = memo(function LeftToolbar({
                     <h3 className="text-xs text-muted-foreground/50 uppercase tracking-wider px-2 mb-2">
                       {monthYear}
                     </h3>
-                    <div className="grid grid-cols-6 gap-2">
+                    <div className="grid grid-cols-3 sm:grid-cols-4 gap-2">
                       {monthAssets.map(asset => {
                         const isSel = selectedAssetIds.has(asset.id)
                         return (

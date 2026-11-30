@@ -95,9 +95,9 @@ export default function BrandContextMenu({
   const l3Items = hoveredL2?.children || [];
 
   return (
-    <div className="flex items-end gap-2">
+    <div className="flex flex-col items-stretch gap-2 sm:flex-row sm:items-end">
       {/* LEVEL 1: My Brand + Sections + Products */}
-      <div className="flex max-h-[396px] w-[274px] flex-col overflow-hidden rounded-[18px] border border-[#E6E6F0] bg-white shadow-[0_14px_38px_-10px_rgba(24,24,48,0.16)]">
+      <div className="flex max-h-[340px] w-full flex-col overflow-hidden rounded-[18px] border border-[#E6E6F0] bg-white shadow-[0_14px_38px_-10px_rgba(24,24,48,0.16)] sm:max-h-[396px] sm:w-[274px]">
         <div className="flex-1 overflow-y-auto p-1.5">
           {/* My Brand header */}
           <div className="flex items-center justify-between px-2.5 pb-1 pt-1.5">

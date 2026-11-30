@@ -395,6 +395,11 @@ export default function CreativeMarketingApp({ initialBrief = '', onHeroChange =
 
   // Active workspace UI state
   const [railOpen, setRailOpen] = useState(true);
+  useEffect(() => {
+    if (typeof window !== 'undefined' && window.innerWidth < 1024) {
+      setRailOpen(false);
+    }
+  }, []);
   const [sidebarSearch, setSidebarSearch] = useState('');
   const [campaignsExpanded, setCampaignsExpanded] = useState(true);
   const [artifactsExpanded, setArtifactsExpanded] = useState(true);
@@ -1243,9 +1248,9 @@ export default function CreativeMarketingApp({ initialBrief = '', onHeroChange =
                       setActiveSubmenu(null);
                     }}
                   />
-                  <div className="absolute bottom-full left-0 z-30 mb-2 flex items-end gap-2">
+                  <div className="absolute bottom-full left-0 z-30 mb-2 flex max-w-[calc(100vw-2rem)] flex-col items-start gap-2 sm:max-w-none sm:flex-row sm:items-end">
                     {/* Main + Popover Card matching reference */}
-                    <div className="w-[228px] rounded-[20px] border border-[#EBEBF2] bg-white p-1.5 shadow-[0_14px_38px_-10px_rgba(24,24,48,0.16)]">
+                    <div className={`w-[min(228px,calc(100vw-2rem))] rounded-[20px] border border-[#EBEBF2] bg-white p-1.5 shadow-[0_14px_38px_-10px_rgba(24,24,48,0.16)] ${activeSubmenu ? 'hidden sm:block' : 'block'}`}>
                       <button
                         type="button"
                         onClick={() => fileInputRef.current?.click()}
@@ -1334,6 +1339,16 @@ export default function CreativeMarketingApp({ initialBrief = '', onHeroChange =
                     </div>
 
                     {/* Cascading Submenu Card */}
+                    {activeSubmenu && (
+                      <div className="w-[min(272px,calc(100vw-2rem))] sm:w-auto">
+                        <button
+                          type="button"
+                          onClick={() => setActiveSubmenu(null)}
+                          className="mb-1.5 inline-flex items-center gap-1.5 rounded-full border border-[#EBEBF2] bg-white px-2.5 py-1 text-[11.5px] font-medium text-[#525568] shadow-xs sm:hidden"
+                        >
+                          <ArrowLeft className="h-3 w-3" />
+                          <span>Back</span>
+                        </button>
                     {activeSubmenu === 'my-brand' && (
                       <BrandContextMenu
                         tree={brandContextTree}
@@ -1347,7 +1362,7 @@ export default function CreativeMarketingApp({ initialBrief = '', onHeroChange =
                     )}
 
                     {activeSubmenu === 'accounts' && (
-                      <div className="w-[248px] rounded-[20px] border border-[#EBEBF2] bg-white p-1.5 shadow-[0_14px_38px_-10px_rgba(24,24,48,0.16)]">
+                      <div className="w-full sm:w-[248px] rounded-[20px] border border-[#EBEBF2] bg-white p-1.5 shadow-[0_14px_38px_-10px_rgba(24,24,48,0.16)]">
                         <div className="px-2.5 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
                           Social &amp; Ad Accounts
                         </div>
@@ -1399,7 +1414,7 @@ export default function CreativeMarketingApp({ initialBrief = '', onHeroChange =
                     )}
 
                     {activeSubmenu === 'connectors' && (
-                      <div className="w-[244px] rounded-[20px] border border-[#EBEBF2] bg-white p-1.5 shadow-[0_14px_38px_-10px_rgba(24,24,48,0.16)]">
+                      <div className="w-full sm:w-[244px] rounded-[20px] border border-[#EBEBF2] bg-white p-1.5 shadow-[0_14px_38px_-10px_rgba(24,24,48,0.16)]">
                         <div className="px-2.5 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
                           Connectors
                         </div>
@@ -1432,7 +1447,7 @@ export default function CreativeMarketingApp({ initialBrief = '', onHeroChange =
                     )}
 
                     {activeSubmenu === 'skills' && (
-                      <div className="max-h-[340px] w-[272px] overflow-y-auto rounded-[20px] border border-[#EBEBF2] bg-white p-1.5 shadow-[0_14px_38px_-10px_rgba(24,24,48,0.16)]">
+                      <div className="max-h-[340px] w-full sm:w-[272px] overflow-y-auto rounded-[20px] border border-[#EBEBF2] bg-white p-1.5 shadow-[0_14px_38px_-10px_rgba(24,24,48,0.16)]">
                         <div className="px-2.5 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
                           Marketing Skills
                         </div>
@@ -1462,6 +1477,8 @@ export default function CreativeMarketingApp({ initialBrief = '', onHeroChange =
                             </button>
                           );
                         })}
+                      </div>
+                    )}
                       </div>
                     )}
                   </div>
@@ -1494,7 +1511,7 @@ export default function CreativeMarketingApp({ initialBrief = '', onHeroChange =
               {settingsOpen && (
                 <>
                   <div className="fixed inset-0 z-20" onClick={() => setSettingsOpen(false)} />
-                  <div className="absolute bottom-full right-0 z-30 mb-2 w-[300px] rounded-[20px] border border-[#E6E6F0] bg-white p-3 shadow-[0_14px_38px_-10px_rgba(24,24,48,0.16)]">
+                  <div className="absolute bottom-full right-0 z-30 mb-2 max-h-[70dvh] w-[min(300px,calc(100vw-2rem))] overflow-y-auto rounded-[20px] border border-[#E6E6F0] bg-white p-3 shadow-[0_14px_38px_-10px_rgba(24,24,48,0.16)]">
                     {/* Auto vs Advanced switcher */}
                     <div className="mb-3 grid grid-cols-2 gap-1 rounded-xl bg-[#F2F2F6] p-1">
                       <button
@@ -1670,9 +1687,15 @@ export default function CreativeMarketingApp({ initialBrief = '', onHeroChange =
 
   return (
     <div className="flex h-full w-full overflow-hidden bg-[#FAFAFC] text-zinc-900">
-      {/* LEFT FLOATING TREE SIDEBAR (exact My Brand .bs-tree style) */}
+      {/* LEFT FLOATING TREE SIDEBAR (exact My Brand .bs-tree style + mobile off-canvas drawer) */}
       {railOpen && (
-        <aside className="bs-tree" style={{ width: 232 }} aria-label="AI Creative Marketing navigation">
+        <>
+          <div
+            className="bs-tree-scrim is-open md:hidden"
+            onClick={() => setRailOpen(false)}
+            aria-hidden="true"
+          />
+          <aside className="bs-tree is-open md:w-[232px]" aria-label="AI Creative Marketing navigation">
           <div className="bs-tree-header">
             <button
               type="button"
@@ -1783,7 +1806,10 @@ export default function CreativeMarketingApp({ initialBrief = '', onHeroChange =
                   return (
                     <div
                       key={t.id}
-                      onClick={() => openThread(t.id)}
+                      onClick={() => {
+                        openThread(t.id);
+                        if (typeof window !== 'undefined' && window.innerWidth < 768) setRailOpen(false);
+                      }}
                       className={`group flex cursor-pointer items-center justify-between gap-1.5 rounded-[8px] px-2 py-1.5 text-left transition ${
                         isActive
                           ? 'bg-[#EFEFF4] font-medium text-[#171821]'
@@ -1809,12 +1835,20 @@ export default function CreativeMarketingApp({ initialBrief = '', onHeroChange =
           </nav>
 
           <div className="bs-tree-footer">
-            <button type="button" className="bs-tree-footer-btn" onClick={startNewSession}>
+            <button
+              type="button"
+              className="bs-tree-footer-btn"
+              onClick={() => {
+                startNewSession();
+                if (typeof window !== 'undefined' && window.innerWidth < 768) setRailOpen(false);
+              }}
+            >
               <Plus size={14} strokeWidth={2} />
               <span>New conversation</span>
             </button>
           </div>
         </aside>
+        </>
       )}
 
       {/* CENTER WORKSPACE */}

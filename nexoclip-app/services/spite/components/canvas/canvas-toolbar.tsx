@@ -38,9 +38,12 @@ export function CanvasToolbar({
     main.classList.add('nx-canvas-editor')
     const resize = () => {
       if (!toolbarRef.current) return
-      toolbarRef.current.style.paddingRight = `${actions.getBoundingClientRect().width + 24}px`
+      const isNarrow = window.innerWidth < 640
+      toolbarRef.current.style.paddingRight = isNarrow
+        ? `${Math.min(actions.getBoundingClientRect().width + 12, 132)}px`
+        : `${actions.getBoundingClientRect().width + 24}px`
       const menuWidth = menu.getBoundingClientRect().width
-      toolbarRef.current.style.paddingLeft = `${menuWidth ? menuWidth + 24 : 16}px`
+      toolbarRef.current.style.paddingLeft = menuWidth ? `${menuWidth + (isNarrow ? 12 : 24)}px` : '12px'
     }
     const observer = new ResizeObserver(resize)
     observer.observe(actions)
@@ -88,17 +91,18 @@ export function CanvasToolbar({
   return (
     <header
       ref={toolbarRef}
-      className="relative z-30 flex h-12 shrink-0 select-none items-center gap-3 border-b border-zinc-200/85 bg-white/95 px-3 sm:px-4"
+      className="relative z-30 flex min-h-12 shrink-0 select-none flex-wrap items-center gap-x-2 gap-y-1.5 border-b border-zinc-200/85 bg-white/95 px-2.5 py-1.5 sm:h-12 sm:flex-nowrap sm:gap-3 sm:px-4 sm:py-0"
     >
       {/* Left: Back to Studio Canvas (/studio/canvas) + Editable Project Title */}
-      <div className="flex shrink-0 items-center gap-2">
+      <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
         <a
           href="/studio/canvas"
           onClick={handleBackToCanvasHome}
-          className="inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-[12px] font-medium text-zinc-500 transition-colors hover:bg-zinc-100 hover:text-zinc-900 focus:outline-none"
+          className="inline-flex items-center gap-1.5 rounded-lg px-1.5 py-1 text-[12px] font-medium text-zinc-500 transition-colors hover:bg-zinc-100 hover:text-zinc-900 focus:outline-none sm:px-2"
+          aria-label="Back to Projects"
         >
           <ArrowLeft size={13} strokeWidth={2} />
-          <span>Projects</span>
+          <span className="hidden sm:inline">Projects</span>
         </a>
         <div className="h-4 w-px bg-zinc-200" />
         {editing ? (

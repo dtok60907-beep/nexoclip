@@ -454,10 +454,10 @@ export const BottomBar = memo(function BottomBar({
       {/* Centered Illustrated Dock + Detached Undo/Redo Pill */}
       <div
         ref={dockRef}
-        className="pointer-events-none absolute bottom-4 left-1/2 z-30 flex -translate-x-1/2 items-center gap-2.5"
+        className="pointer-events-none absolute bottom-3 sm:bottom-4 left-1/2 z-30 flex max-w-[calc(100vw-1rem)] -translate-x-1/2 items-center gap-1.5 sm:gap-2.5"
       >
         {/* Detached Undo / Redo pill */}
-        <div data-tour="undo-redo" className={`${PILL_SURFACE} flex items-center gap-0.5 p-1`}>
+        <div data-tour="undo-redo" className={`${PILL_SURFACE} hidden sm:flex items-center gap-0.5 p-1 shrink-0`}>
           <button
             type="button"
             onClick={onUndo}
@@ -508,7 +508,7 @@ export const BottomBar = memo(function BottomBar({
         <nav
           data-tour="canvas-toolbar"
           aria-label="Canvas tools"
-          className={`${DOCK_SURFACE} relative flex h-[50px] items-center gap-1 px-1.5`}
+          className={`${DOCK_SURFACE} relative flex h-[48px] sm:h-[50px] max-w-full items-center gap-0.5 sm:gap-1 overflow-x-auto sm:overflow-visible px-1.5`}
         >
           {/* 1. Navigate: Select & Hand */}
           <span data-tour="tools-navigate" className="flex items-center gap-0.5">
@@ -584,7 +584,7 @@ export const BottomBar = memo(function BottomBar({
                 <div
                   role="menu"
                   aria-label="Board and extra tools"
-                  className={`${POPOVER_SURFACE} absolute bottom-full left-1/2 z-50 mb-3 w-[228px] -translate-x-1/2 p-1.5`}
+                  className={`${POPOVER_SURFACE} fixed inset-x-3 bottom-20 z-50 sm:inset-x-auto sm:absolute sm:bottom-full sm:left-1/2 sm:mb-3 sm:w-[228px] sm:-translate-x-1/2 p-1.5`}
                 >
                   <div className="px-2 pb-1.5 pt-1 text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
                     Board &amp; Tools
@@ -658,7 +658,7 @@ export const BottomBar = memo(function BottomBar({
               <div
                 role="menu"
                 aria-label="Library and assets"
-                className={`${POPOVER_SURFACE} absolute bottom-full right-0 z-50 mb-3 w-[232px] p-1.5`}
+                className={`${POPOVER_SURFACE} fixed inset-x-3 bottom-20 z-50 sm:inset-x-auto sm:absolute sm:bottom-full sm:right-0 sm:mb-3 sm:w-[232px] p-1.5`}
               >
                 <div className="px-2 pb-1.5 pt-1 text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
                   Library &amp; Assets
@@ -709,7 +709,7 @@ export const BottomBar = memo(function BottomBar({
               <div
                 role="menu"
                 aria-label="Add node"
-                className={`${POPOVER_SURFACE} absolute bottom-full right-0 z-50 mb-3 w-[238px] p-1.5`}
+                className={`${POPOVER_SURFACE} fixed inset-x-3 bottom-20 z-50 sm:inset-x-auto sm:absolute sm:bottom-full sm:right-0 sm:mb-3 sm:w-[238px] p-1.5`}
               >
                 <div className="px-2 pb-1.5 pt-1 text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
                   Add Node
@@ -796,8 +796,8 @@ export const BottomBar = memo(function BottomBar({
       </div>
 
       {/* Bottom corners: Canvas Page / Recenter (left) and Zoom Controls (right) */}
-      <div className="pointer-events-none absolute bottom-4 left-4 right-4 z-20 flex items-end justify-between">
-        <div data-tour="canvas-page" className={`${PILL_SURFACE} flex items-center gap-1 px-2.5 py-1`}>
+      <div className="pointer-events-none absolute bottom-[68px] left-3 right-3 z-20 flex items-end justify-between lg:bottom-4 lg:left-4 lg:right-4">
+        <div data-tour="canvas-page" className={`${PILL_SURFACE} flex items-center gap-1 px-2 py-1 sm:px-2.5`}>
           <Layers size={13} strokeWidth={1.8} className="text-zinc-400" />
           <span className="select-none text-[11px] font-medium text-zinc-300">Canvas {page}</span>
           <div className="mx-1 h-4 w-px bg-zinc-800" />

@@ -1032,19 +1032,10 @@ export default function StandaloneShell({ initialTab, children }) {
       onDragLeave={currentTab === 'home' ? undefined : handleDragLeave}
       onDrop={currentTab === 'home' ? undefined : handleDrop}
     >
-      {authStatus === 'guest' && currentTab === 'home' && (
-        <button
-          type="button"
-          className="fixed right-5 top-5 z-[250] rounded-xl bg-[#5b45f2] px-5 py-2.5 text-sm font-semibold text-white shadow-lg hover:bg-[#4935df]"
-          onClick={() => openAuth('login')}
-        >
-          Log in
-        </button>
-      )}
       {authStatus === 'guest' && currentTab !== 'home' && (
         <button
           type="button"
-          className="fixed right-5 top-5 z-[250] rounded-xl bg-[#5b45f2] px-5 py-2.5 text-sm font-semibold text-white shadow-lg hover:bg-[#4935df]"
+          className="fixed right-3 top-3 z-[250] rounded-xl bg-[#5b45f2] px-4 py-2 text-xs font-semibold text-white shadow-lg hover:bg-[#4935df] sm:right-5 sm:top-5 sm:px-5 sm:py-2.5 sm:text-sm"
           onClick={() => openAuth('login')}
         >
           Log in

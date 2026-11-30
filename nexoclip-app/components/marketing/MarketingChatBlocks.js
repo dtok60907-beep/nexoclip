@@ -659,12 +659,12 @@ export function ApprovalActionCard({ approval, busy = false, openingCanvas = fal
 
       {/* Pending Action Buttons */}
       {status === 'pending' && (
-        <div className="flex items-center justify-between gap-2 border-t border-[#EFEFF5] bg-[#FAFAFC] px-3.5 py-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#EFEFF5] bg-[#FAFAFC] px-3.5 py-2.5">
           <span className="inline-flex items-center gap-1 text-[11px] text-[#7A7D8F]">
-            <ShieldCheck className="h-3.5 w-3.5 text-[#5B45F2]" />
+            <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-[#5B45F2]" />
             Requires your approval before running
           </span>
-          <div className="flex items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-1.5">
             <button
               type="button"
               disabled={busy}
