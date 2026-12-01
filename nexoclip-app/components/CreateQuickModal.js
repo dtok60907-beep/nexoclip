@@ -8,12 +8,12 @@ import { ArrowUpRight, X } from 'lucide-react';
 const QUICK_CREATE_ITEMS = [
   {
     id: 'director',
-    title: 'AI Director',
+    title: 'AI Creative Marketing',
     badge: 'New',
     badgeVariant: 'ink',
-    description: 'Turn any creative brief into multi-scene scripts, storyboards & final video.',
-    video: '/media/preview/micro-drama-movie-148.mp4',
-    poster: '/media/homepage/micro-drama-movie-148.jpg',
+    description: 'Research winning ads, plan campaigns, and generate ready-to-run UGC & commercial videos.',
+    video: 'https://assets.nexoclip.com/showcase-v2/indo/previews/id-ugc-01.mp4',
+    poster: 'https://assets.nexoclip.com/showcase-v2/indo/thumbnails/id-ugc-01.jpg',
     objectPosition: 'center 25%',
   },
   {
@@ -22,8 +22,8 @@ const QUICK_CREATE_ITEMS = [
     badge: 'New',
     badgeVariant: 'ink',
     description: 'Connect prompts, references, and visual generation nodes on one board.',
-    video: '/media/preview/music-videos-168.mp4',
-    poster: '/media/homepage/music-videos-168.jpg',
+    video: 'https://assets.nexoclip.com/showcase-v2/indo/previews/id-drama-01.mp4',
+    poster: 'https://assets.nexoclip.com/showcase-v2/indo/thumbnails/id-drama-01.jpg',
     objectPosition: 'center 28%',
   },
   {
@@ -31,8 +31,8 @@ const QUICK_CREATE_ITEMS = [
     title: 'AI Influencer',
     badge: null,
     description: 'Build branded virtual creators and consistent talking personas.',
-    video: '/media/preview/ugc-commercial-152.mp4',
-    poster: '/media/homepage/ugc-commercial-152.jpg',
+    video: 'https://assets.nexoclip.com/showcase-v2/indo/previews/id-aff-01.mp4',
+    poster: 'https://assets.nexoclip.com/showcase-v2/indo/thumbnails/id-aff-01.jpg',
     objectPosition: 'center 22%',
   },
   {
@@ -41,8 +41,8 @@ const QUICK_CREATE_ITEMS = [
     badge: 'Classic',
     badgeVariant: 'subtle',
     description: 'Turn text prompts or product photos into cinematic 1080p AI clips.',
-    video: '/media/preview/cinematic-ads-22.mp4',
-    poster: '/media/homepage/cinematic-ads-22.jpg',
+    video: 'https://assets.nexoclip.com/showcase-v2/indo/previews/id-cin-01.mp4',
+    poster: 'https://assets.nexoclip.com/showcase-v2/indo/thumbnails/id-cin-01.jpg',
     objectPosition: 'center 45%',
   },
   {
@@ -51,8 +51,8 @@ const QUICK_CREATE_ITEMS = [
     badge: 'Classic',
     badgeVariant: 'subtle',
     description: 'Generate studio product photography, portraits & campaign keyframes.',
-    video: '/media/preview/ads-fnb-69.mp4',
-    poster: '/media/homepage/ads-fnb-69.jpg',
+    video: 'https://assets.nexoclip.com/showcase-v2/indo/previews/id-fnb-01.mp4',
+    poster: 'https://assets.nexoclip.com/showcase-v2/indo/thumbnails/id-fnb-01.jpg',
     objectPosition: 'center 52%',
   },
 ];
