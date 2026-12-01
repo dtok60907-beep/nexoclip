@@ -191,16 +191,16 @@ export const APPS_CATALOG = [
 ];
 
 const INSPIRATION_SLOTS = [
-  { id: 'trending', label: 'Trending', category: 'cinematic-ads', pickIndex: 0 },
-  { id: 'ugc-style', label: 'UGC Style', category: 'ugc-commercial', pickIndex: 0 },
-  { id: 'hooks', label: 'Hooks', category: 'affiliate-ugc', pickIndex: 0 },
-  { id: 'product-ads', label: 'Product Ads', category: 'cinematic-ads', pickIndex: 1 },
+  { id: 'ugc-style', label: 'UGC Indonesia', category: 'ugc-commercial', pickIndex: 0 },
+  { id: 'affiliate', label: 'Affiliate', category: 'affiliate-ugc', pickIndex: 0 },
   { id: 'food-drink', label: 'Food & Drink', category: 'ads-fnb', pickIndex: 0 },
-  { id: 'creator-reels', label: 'Creator Reels', category: 'ugc-commercial', pickIndex: 1 },
-  { id: 'drama', label: 'Micro Drama', category: 'drama', pickIndex: 0 },
-  { id: 'scifi-vfx', label: 'Sci-Fi & VFX', category: 'experimental-vfx', pickIndex: 0 },
-  { id: '3d-anime', label: '3D & Anime', category: '3d-animation', pickIndex: 0 },
-  { id: 'music-film', label: 'Music Film', category: 'music-videos', pickIndex: 0 },
+  { id: 'social-ads', label: 'Social Ads', category: 'social-ads', pickIndex: 0 },
+  { id: 'cinematic-ads', label: 'Cinematic Ads', category: 'cinematic-ads', pickIndex: 0 },
+  { id: 'promo-brand', label: 'Brand & F&B Promo', category: 'promo-brand', pickIndex: 0 },
+  { id: 'micro-drama', label: 'Micro Drama', category: 'micro-drama', pickIndex: 0 },
+  { id: 'film-stories', label: 'Film & Stories', category: 'film-stories', pickIndex: 0 },
+  { id: 'animation', label: '3D & Animation', category: 'animation-illustration', pickIndex: 0 },
+  { id: 'anime', label: 'Anime', category: 'anime', pickIndex: 0 },
 ];
 
 const SAVED_STORAGE_KEY = 'nexoclip_saved_inspiration_v1';

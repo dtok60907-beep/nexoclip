@@ -148,7 +148,7 @@ test('runMarketingAgentTurn orchestrates research -> artifact -> campaign -> mem
         text: '',
         toolCalls: [
           { id: 'tc1', name: 'rename_session', arguments: JSON.stringify({ title: 'Riset & Launch Serum ID' }) },
-          { id: 'tc2', name: 'search_meta_ads', arguments: JSON.stringify({ query: 'serum jerawat', country: 'ID' }) },
+          { id: 'tc2', name: 'search_meta_ads', arguments: JSON.stringify({ query: 'serum jerawat', country: 'ID', activityLabel: 'Pembuka iklan serum untuk kulit berjerawat' }) },
         ],
         rawMessage: {
           role: 'assistant',
@@ -168,6 +168,7 @@ test('runMarketingAgentTurn orchestrates research -> artifact -> campaign -> mem
             id: 'tc3',
             name: 'save_research_report',
             arguments: JSON.stringify({
+              activityLabel: 'Activating Skill Playbook',
               title: 'Riset Skincare Jerawat ID',
               summary: 'Problem-solution UGC mendominasi iklan yang jalan >30 hari.',
               marketInsights: ['Iklan running lama fokus pada close-up tekstur & hasil 7 hari.'],
@@ -249,6 +250,13 @@ test('runMarketingAgentTurn orchestrates research -> artifact -> campaign -> mem
     },
   });
 
+  const activity = result.activities;
+  assert.deepEqual(activity.map((s) => [s.id, s.status]), [['agent-response', 'done'], ['tc2', 'done'], ['tc3', 'done'], ['tc4', 'done']]);
+  assert.equal(activity[0].label, 'Menyusun jawaban');
+  assert.equal(activity[1].label, 'Pembuka iklan serum untuk kulit berjerawat');
+  assert.match(activity[2].label, /Riset Skincare Jerawat ID/);
+  assert.ok(events.filter((e) => e.type === 'step').every((e) => e.step.id && !e.step.tool));
+  assert.ok(events.some((e) => e.type === 'step' && e.step.id === 'agent-response' && e.step.status === 'running'));
   assert.equal(result.title, 'Riset & Launch Serum ID');
   assert.equal(result.artifacts.length, 1);
   assert.equal(result.campaigns.length, 1);
@@ -349,4 +357,243 @@ test('extractBrandContextTree builds dynamic Audience segments, 3-level Competit
   assert.match(partialPrompt, /SELECTED PARTIAL CONTEXT/);
   assert.match(partialPrompt, /Rp 320\.000/);
   assert.doesNotMatch(partialPrompt, /Other Unselected Product/);
+});
+
+test('inspect_social_video_url resolves Instagram Reel via ScrapeAtlas and watches video frames (1 fps)', async () => {
+  const watchedUrls = [];
+  const toolResults = [];
+  let turn = 0;
+
+  const result = await runMarketingAgentTurn({
+    workspaceId: 'ws-1',
+    userId: 'u-1',
+    thread: { id: 'th-ig', title: 'IG Reel Analysis', messages_json: [] },
+    userMessage: 'Analisis video ini: https://www.instagram.com/reel/CvPfmmsuxuY/',
+    deps: {
+      env: { BYTEPLUS_API_KEY: 'test', SCRAPEATLAS_API_KEY: 'sa-test' },
+      callModel: async ({ messages }) => {
+        turn += 1;
+        if (turn === 1) {
+          return {
+            text: '',
+            toolCalls: [{ id: 'tc-ig', name: 'inspect_social_video_url', arguments: JSON.stringify({ url: 'https://www.instagram.com/reel/CvPfmmsuxuY/' }) }],
+            rawMessage: {
+              role: 'assistant',
+              content: null,
+              tool_calls: [{ id: 'tc-ig', type: 'function', function: { name: 'inspect_social_video_url', arguments: '{"url":"https://www.instagram.com/reel/CvPfmmsuxuY/"}' } }],
+            },
+          };
+        }
+        const toolMsg = messages.find((m) => m.role === 'tool' && m.tool_call_id === 'tc-ig');
+        toolResults.push(JSON.parse(toolMsg.content));
+        return { text: 'Visual hook analyzed from actual IG Reel.', toolCalls: [], rawMessage: { role: 'assistant', content: 'Visual hook analyzed from actual IG Reel.' } };
+      },
+      loadWorkspaceMarketingContext: async () => ({ brandKit: { brandName: 'Nexo' }, products: [], selectedProducts: [], memories: [], integrations: [] }),
+      researchProvider: {
+        isConfigured: () => true,
+        getInstagramPost: async ({ url }) => ({
+          ok: true,
+          cached: false,
+          post: {
+            author: '@creator_id',
+            isVideo: true,
+            caption: 'Unboxing skincare rutin pagi!',
+            likes: 12400,
+            comments: 210,
+            views: 98000,
+            durationSec: 18,
+            videoUrl: 'https://scontent.cdninstagram.com/v/test.mp4',
+            url,
+          },
+        }),
+      },
+      fetchImpl: async () => new Response(new Uint8Array([0, 0, 0, 24, 102, 116, 121, 112]), {
+        status: 200,
+        headers: { 'content-type': 'video/mp4' },
+      }),
+      analyzeVideo: async ({ url }) => {
+        watchedUrls.push(url);
+        return { text: '00:00-00:03 Creator holds bottle close to camera in bright bedroom.' };
+      },
+      updateThread: async () => ({}),
+    },
+  });
+
+  assert.equal(watchedUrls.length, 1);
+  assert.equal(watchedUrls[0], 'https://scontent.cdninstagram.com/v/test.mp4');
+  assert.equal(toolResults[0].ok, true);
+  assert.equal(toolResults[0].platform, 'instagram');
+  assert.equal(toolResults[0].author, '@creator_id');
+  assert.match(toolResults[0].visualAnalysis, /Creator holds bottle/);
+  assert.match(result.reply, /Visual hook analyzed/);
+});
+
+test('inspect_social_video_url only falls back to inline video after the direct CDN URL fails', async () => {
+  const watchedUrls = [];
+  let turn = 0;
+  await runMarketingAgentTurn({
+    workspaceId: 'ws-1',
+    userId: 'u-1',
+    thread: { id: 'th-ig-fallback', title: 'IG fallback', messages_json: [] },
+    userMessage: 'Analisis https://www.instagram.com/p/abc123/',
+    deps: {
+      env: { BYTEPLUS_API_KEY: 'test', SCRAPEATLAS_API_KEY: 'sa-test' },
+      callModel: async ({ messages }) => {
+        turn += 1;
+        if (turn === 1) return {
+          text: '',
+          toolCalls: [{ id: 'tc-fallback', name: 'inspect_social_video_url', arguments: JSON.stringify({ url: 'https://www.instagram.com/p/abc123/' }) }],
+          rawMessage: { role: 'assistant', content: null, tool_calls: [{ id: 'tc-fallback', type: 'function', function: { name: 'inspect_social_video_url', arguments: '{"url":"https://www.instagram.com/p/abc123/"}' } }] },
+        };
+        assert.match(messages.find((m) => m.role === 'tool' && m.tool_call_id === 'tc-fallback')?.content || '', /Creator holds bottle/);
+        return { text: 'Video analyzed.', toolCalls: [], rawMessage: { role: 'assistant', content: 'Video analyzed.' } };
+      },
+      loadWorkspaceMarketingContext: async () => ({ brandKit: { brandName: 'Nexo' }, products: [], selectedProducts: [], memories: [], integrations: [] }),
+      researchProvider: {
+        isConfigured: () => true,
+        getInstagramPost: async () => ({ ok: true, post: { author: '@creator', isVideo: true, durationSec: 20, videoUrl: 'https://scontent.cdninstagram.com/v/test.mp4' } }),
+      },
+      fetchImpl: async () => new Response(new Uint8Array([0, 0, 0, 24]), { status: 200, headers: { 'content-type': 'video/mp4' } }),
+      analyzeVideo: async ({ url }) => {
+        watchedUrls.push(url);
+        if (watchedUrls.length === 1) throw new Error('Provider cannot fetch CDN URL');
+        return { text: 'Creator holds bottle in the opening shot.' };
+      },
+      updateThread: async () => ({}),
+    },
+  });
+  assert.equal(watchedUrls.length, 2);
+  assert.equal(watchedUrls[0], 'https://scontent.cdninstagram.com/v/test.mp4');
+  assert.match(watchedUrls[1], /^data:video\/mp4;base64,/);
+});
+
+test('inspect_social_video_url watches uploaded workspace video (/api/assets/.../download) and blocks hallucination on failure', async () => {
+  const watchedUrls = [];
+  const toolResults = [];
+  let turn = 0;
+
+  await runMarketingAgentTurn({
+    workspaceId: 'ws-1',
+    userId: 'u-1',
+    thread: { id: 'th-up', title: 'Upload Analysis', messages_json: [] },
+    userMessage: 'Analisis video ini\n\n[Attached References]\n1. demo.mp4 (video) — URL: /api/assets/asset-99/download',
+    deps: {
+      env: { BYTEPLUS_API_KEY: 'test', SCRAPEATLAS_API_KEY: 'sa-test' },
+      callModel: async ({ messages }) => {
+        turn += 1;
+        if (turn === 1) {
+          return {
+            text: '',
+            toolCalls: [
+              { id: 'tc-up', name: 'inspect_social_video_url', arguments: JSON.stringify({ url: '/api/assets/asset-99/download' }) },
+              { id: 'tc-bad', name: 'inspect_social_video_url', arguments: JSON.stringify({ url: 'https://www.instagram.com/reel/PRIVATE123/' }) },
+            ],
+            rawMessage: {
+              role: 'assistant',
+              content: null,
+              tool_calls: [
+                { id: 'tc-up', type: 'function', function: { name: 'inspect_social_video_url', arguments: '{"url":"/api/assets/asset-99/download"}' } },
+                { id: 'tc-bad', type: 'function', function: { name: 'inspect_social_video_url', arguments: '{"url":"https://www.instagram.com/reel/PRIVATE123/"}' } },
+              ],
+            },
+          };
+        }
+        for (const id of ['tc-up', 'tc-bad']) {
+          const m = messages.find((msg) => msg.role === 'tool' && msg.tool_call_id === id);
+          toolResults.push(JSON.parse(m.content));
+        }
+        return { text: 'Done.', toolCalls: [], rawMessage: { role: 'assistant', content: 'Done.' } };
+      },
+      loadWorkspaceMarketingContext: async () => ({ brandKit: { brandName: 'Nexo' }, products: [], selectedProducts: [], memories: [], integrations: [] }),
+      researchProvider: {
+        isConfigured: () => true,
+        getInstagramPost: async () => ({ ok: false, error: 'Private post', post: null }),
+      },
+      resolveWorkspaceAssetVideo: async ({ workspaceId, rawUrl }) => {
+        assert.equal(workspaceId, 'ws-1');
+        assert.equal(rawUrl, '/api/assets/asset-99/download');
+        return 'data:video/mp4;base64,AAAA';
+      },
+      analyzeVideo: async ({ url }) => {
+        watchedUrls.push(url);
+        return { text: '00:00-00:05 Unboxing protein tub in kitchen.' };
+      },
+      updateThread: async () => ({}),
+    },
+  });
+
+  assert.deepEqual(watchedUrls, ['data:video/mp4;base64,AAAA']);
+  assert.equal(toolResults[0].ok, true);
+  assert.equal(toolResults[0].platform, 'uploaded_video');
+  assert.match(toolResults[0].visualAnalysis, /Unboxing protein tub/);
+  assert.equal(toolResults[1].ok, false);
+  assert.match(toolResults[1].instruction, /DO NOT guess/i);
+});
+
+test('multi-turn memory preserves inspectedVideos exact duration, transcript, and visualAnalysis into Turn 2', async () => {
+  const turn2SeenMessages = [];
+  const turn1 = await runMarketingAgentTurn({
+    workspaceId: 'ws-1',
+    userId: 'u-1',
+    thread: { id: 'th-mem', title: 'IG Memory', messages_json: [] },
+    userMessage: 'Analisis https://www.instagram.com/p/Ddfy_1xs4v8/',
+    deps: {
+      env: { BYTEPLUS_API_KEY: 'test', SCRAPEATLAS_API_KEY: 'sa-test' },
+      callModel: (() => {
+        let c = 0;
+        return async () => {
+          c += 1;
+          if (c === 1) {
+            return {
+              text: '',
+              toolCalls: [{ id: 'tc1', name: 'inspect_social_video_url', arguments: JSON.stringify({ url: 'https://www.instagram.com/p/Ddfy_1xs4v8/' }) }],
+              rawMessage: { role: 'assistant', content: null, tool_calls: [{ id: 'tc1', type: 'function', function: { name: 'inspect_social_video_url', arguments: '{"url":"https://www.instagram.com/p/Ddfy_1xs4v8/"}' } }] },
+            };
+          }
+          return { text: 'Pilih salah satu opsi.', toolCalls: [], rawMessage: { role: 'assistant', content: 'Pilih salah satu opsi.' } };
+        };
+      })(),
+      loadWorkspaceMarketingContext: async () => ({ brandKit: { brandName: 'NexoClip' }, products: [], selectedProducts: [], memories: [], integrations: [] }),
+      researchProvider: {
+        isConfigured: () => true,
+        getInstagramPost: async ({ url }) => ({
+          ok: true,
+          cached: false,
+          post: { author: '@demo', isVideo: true, caption: '', durationSec: 39.966, videoUrl: 'https://scontent.cdninstagram.com/v/reel.mp4', url },
+        }),
+      },
+      fetchImpl: async () => new Response(new Uint8Array([0, 0, 0, 24]), { status: 200, headers: { 'content-type': 'video/mp4' } }),
+      analyzeVideo: async () => ({ text: '00:00-00:07 Warung, 00:08-00:13 Kafe, 00:14-00:27 Ruang kerja, 00:28-00:31 Rooftop.' }),
+      transcribeVideoAudio: async () => ({ ok: true, provider: 'elevenlabs', text: 'Video ini 100% AI generated!' }),
+      updateThread: async () => ({}),
+    },
+  });
+
+  const savedAssistant = turn1.messages[turn1.messages.length - 1];
+  assert.equal(savedAssistant.inspectedVideos.length, 1);
+  assert.equal(savedAssistant.inspectedVideos[0].durationSec, 39.966);
+  assert.equal(savedAssistant.inspectedVideos[0].transcript, 'Video ini 100% AI generated!');
+
+  await runMarketingAgentTurn({
+    workspaceId: 'ws-1',
+    userId: 'u-1',
+    thread: { id: 'th-mem', title: 'IG Memory', messages_json: turn1.messages },
+    userMessage: 'Berapa detik videonya dan buat storyboard 1:1',
+    deps: {
+      env: { BYTEPLUS_API_KEY: 'test', SCRAPEATLAS_API_KEY: 'sa-test' },
+      callModel: async ({ messages }) => {
+        turn2SeenMessages.push(...messages);
+        return { text: 'Video aslinya 40 detik (39.966s).', toolCalls: [], rawMessage: { role: 'assistant', content: 'Video aslinya 40 detik (39.966s).' } };
+      },
+      loadWorkspaceMarketingContext: async () => ({ brandKit: { brandName: 'NexoClip' }, products: [], selectedProducts: [], memories: [], integrations: [] }),
+      researchProvider: { isConfigured: () => true },
+      updateThread: async () => ({}),
+    },
+  });
+
+  const priorAsstMsg = turn2SeenMessages.find((m) => m.role === 'assistant');
+  assert.ok(priorAsstMsg, 'Turn 2 must see prior assistant message');
+  assert.match(priorAsstMsg.content, /39\.966s/);
+  assert.match(priorAsstMsg.content, /Warung.*Rooftop/);
+  assert.match(priorAsstMsg.content, /Video ini 100% AI generated!/);
 });

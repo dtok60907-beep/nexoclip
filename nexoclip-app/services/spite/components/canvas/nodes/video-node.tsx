@@ -23,6 +23,7 @@ import { labelFromPrompt, DEFAULT_VIDEO_LABEL } from '@/lib/auto-name'
 import { getVideoModels, getModelById, buildModelInput, type ModelConfig } from '@/lib/fal-models'
 import { CREDIT_CONFIRM_THRESHOLD, formatCredits, formatCreditsShort, useGenerationCredits } from '@/lib/generation-credits'
 import { resolveNodeMediaUrl, resolveNodeReferenceUrl } from '@/lib/node-media'
+import { workspaceAssetIdFromUrl } from '@/lib/byteplus-trust'
 import { resolveGenerationSettings, settingsForModelChange, minVideoDurationSeconds, maxVideoDurationSeconds } from '@/lib/generation-settings'
 import { FIRST_POLL_DELAY_MS, GIVE_UP_AFTER_MS, isHiddenDocument, nextPollDelay } from '@/lib/generation-poll-schedule'
 import { useNodeOwnershipLock } from '@/hooks/use-node-ownership-lock'
@@ -204,7 +205,82 @@ function VideoNodeImpl({ id, data, selected }: NodeProps) {
   const generationPersistenceGuard = getGenerationPersistenceGuard(persistenceStatus)
   const { folders } = useProjectFolders(projectId)
 
-  // Check connection states fresh on each render
+  const [chainingNext, setChainingNext] = useState(false)
+  const downstreamPromptNode = useMemo(() => {
+    if (!outputUrl) return null
+    const allNodes = getNodes()
+    const selfNode = allNodes.find((n) => n.id === id)
+    if (!selfNode) return null
+    const candidates = allNodes
+      .filter((n) => n.type === 'prompt' && n.position.y > selfNode.position.y + 80)
+      .sort((a, b) => a.position.y - b.position.y)
+    return candidates[0] || null
+  }, [outputUrl, getNodes, id])
+
+  const handleChainToNextPart = async () => {
+    if (!outputUrl || !projectId || !downstreamPromptNode || chainingNext) return
+    setChainingNext(true)
+    try {
+      const wsId = workspaceAssetIdFromUrl(outputUrl)
+      const regRes = await fetch(withBasePath('/api/assets'), {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          url: outputUrl,
+          type: 'video',
+          filename: 'part-1-voice-ref.mp4',
+          projectId,
+        }),
+      })
+      const regJson = await regRes.json().catch(() => null)
+      const registeredId = regJson?.id ? String(regJson.id) : null
+      if (!regRes.ok || !registeredId) throw new Error('Gagal mendaftarkan video referensi')
+
+      const folderName = `Ref-${String(data.label || 'Part-1').replace(/[^\w]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 24) || 'Part-1'}`
+      const folderRes = await fetch(withBasePath('/api/folders'), {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: folderName,
+          description: 'Voice & performance reference clip from previous part',
+          type: 'general',
+          assetIds: [registeredId],
+          ...(wsId ? { workspaceAssetIds: { [registeredId]: wsId } } : {}),
+          projectId,
+        }),
+      })
+      const folderJson = await folderRes.json().catch(() => null)
+      if (!folderRes.ok || !folderJson?.id) throw new Error('Gagal membuat folder referensi video')
+
+      window.dispatchEvent(new Event('folders-changed'))
+
+      const nextData = (downstreamPromptNode.data || {}) as Record<string, unknown>
+      const prevMentions = Array.isArray(nextData.mentions) ? [...nextData.mentions] : []
+      const newMention = {
+        folderId: String(folderJson.id),
+        name: folderName,
+        selectedAssetIds: [registeredId],
+        ...(wsId ? { selectedWorkspaceAssetIds: [wsId] } : {}),
+      }
+      const prevText = String(nextData.text || '')
+      const mentionToken = `@${folderName}`
+      const nextText = prevText.includes(mentionToken)
+        ? prevText
+        : `[VOICE & PERFORMANCE CONTINUITY: Match the exact voice timbre, speaking pace, and camera energy of ${mentionToken}.]\n${prevText}`
+
+      patchNodeDataRef.current(downstreamPromptNode.id, {
+        text: nextText,
+        mentions: [...prevMentions.filter((m: { name?: string }) => m?.name !== folderName), newMention],
+      })
+      toast.success(`Chained! ${mentionToken} injected into ${String(nextData.label || 'next part')} to lock voice & style.`)
+    } catch (err: any) {
+      toast.error(err?.message || 'Gagal menyambungkan referensi ke part berikutnya')
+    } finally {
+      setChainingNext(false)
+    }
+  }
   let hasConnectedFirstFrame = false
   // Media edges drawn before the Omni/Frame split; omni nodes ignore them.
   let hasMediaEdges = false
@@ -349,6 +425,54 @@ function VideoNodeImpl({ id, data, selected }: NodeProps) {
   )
   // Extend and edit both work on a source video @mentioned in the prompt.
   const blockedNoExtendVideo = (extendMode || editMode) && !mentionedMedia?.videoUrls.length
+
+  // Block generation when any @mention in the connected prompt references a
+  // missing/empty folder or an asset that has not been generated/uploaded yet.
+  const unreadyMentionNames = useMemo(() => {
+    if (isFrameModel) return []
+    const missing = new Set<string>()
+    const folderTag = (name: string) => name.replace(/[^\w]+/g, '-').replace(/^-+|-+$/g, '').toLowerCase()
+    const readyFoldersById = new Map<string, number>()
+    const readyFoldersByTag = new Map<string, number>()
+    for (const f of folders) {
+      const validCount = Array.isArray(f.assets) ? f.assets.filter((a) => Boolean(a?.r2_url)).length : 0
+      readyFoldersById.set(f.id, validCount)
+      if (f.name) readyFoldersByTag.set(folderTag(f.name), validCount)
+    }
+
+    for (const name of mentionedMedia?.missingFolders || []) {
+      missing.add(`@${name}`)
+    }
+    for (const m of resolvedPrompt.mentions || []) {
+      const folder = folders.find((f) => f.id === m.folderId)
+      if (!folder) {
+        if (folders.length > 0) missing.add(`@${m.name}`)
+        continue
+      }
+      const validAssets = (folder.assets || []).filter((a) => Boolean(a?.r2_url))
+      const selectedValid = Array.isArray(m.selectedAssetIds) && m.selectedAssetIds.length > 0
+        ? validAssets.filter((a) => m.selectedAssetIds.includes(a.id) || (a.workspaceAssetId && m.selectedWorkspaceAssetIds?.includes(a.workspaceAssetId)))
+        : validAssets
+      if (selectedValid.length === 0) missing.add(`@${m.name}`)
+    }
+
+    const rawText = String(resolvedPrompt.prompt || '')
+    const tagRe = /(?:^|[\s(])@([A-Za-z0-9][A-Za-z0-9_-]{1,40})/g
+    let match: RegExpExecArray | null
+    while ((match = tagRe.exec(rawText)) !== null) {
+      const token = match[1]
+      if (/^(?:Image|Video|Audio|Element)\d*$/i.test(token)) continue
+      const norm = token.toLowerCase()
+      const structuredMatch = (resolvedPrompt.mentions || []).some((m) => folderTag(m.name) === norm)
+      const count = readyFoldersByTag.get(norm)
+      if (!structuredMatch && !count) {
+        missing.add(`@${token}`)
+      }
+    }
+    return Array.from(missing)
+  }, [folders, isFrameModel, mentionedMedia?.missingFolders, resolvedPrompt.mentions, resolvedPrompt.prompt])
+
+  const blockedUnreadyAssets = unreadyMentionNames.length > 0
 
   // Reset settings when the USER picks a new model. Skip the initial mount
   // so saved settings on a reloaded or duplicated node aren't immediately
@@ -861,29 +985,6 @@ function VideoNodeImpl({ id, data, selected }: NodeProps) {
       return
     }
 
-    // Reference images showing a real person are trusted by the server when Seedance
-    // asks for it. Trust only exists for images, so reference videos and audio can never be
-    // trusted. Say so once per browser session instead of on every generate.
-    const MEDIA_TRUST_ACK = 'seedance-media-trust-ack'
-    let mediaAcknowledged = false
-    try { mediaAcknowledged = window.sessionStorage.getItem(MEDIA_TRUST_ACK) === '1' } catch { /* storage blocked */ }
-    const untrustableMedia = mediaAcknowledged ? [] : [
-      ...(connectedVideoUrls.length ? [`${connectedVideoUrls.length} reference video${connectedVideoUrls.length === 1 ? '' : 's'}`] : []),
-      ...(connectedAudioUrls.length ? [`${connectedAudioUrls.length} audio clip${connectedAudioUrls.length === 1 ? '' : 's'}`] : []),
-    ]
-    if (untrustableMedia.length > 0 && !await confirmDialog({
-      title: 'Video and audio cannot be trusted',
-      confirmLabel: 'Generate anyway',
-      description: `This request sends ${untrustableMedia.join(' and ')}. Only images can be trusted, so if a video shows a real person's face, BytePlus will reject the job.\n\n` +
-        'Generate anyway?',
-    })) {
-      stopBeforeSubmit(null)
-      return
-    }
-    if (untrustableMedia.length > 0) {
-      try { window.sessionStorage.setItem(MEDIA_TRUST_ACK, '1') } catch { /* storage blocked */ }
-    }
-
     try {
       const submitPrompt = compiled.prompt
 
@@ -1065,11 +1166,18 @@ function VideoNodeImpl({ id, data, selected }: NodeProps) {
     if (blockedNoExtendVideo) {
       return `${editMode ? 'Edit' : 'Extend'} needs a source video — @mention a folder that contains the video.`
     }
+    if (blockedUnreadyAssets) {
+      return `Aset belum siap: ${unreadyMentionNames.join(', ')} — generate atau upload asetnya ke folder dulu.`
+    }
     const label = `Generate ${numVideos} video${numVideos === 1 ? '' : 's'}`
     if (!costEstimate.isKnown) return `${label}\n(price not estimated for this model)`
     return `${label}\nCost: up to ~${formatCredits(costEstimate.total)} (${formatCredits(costEstimate.perUnit)} each).\nYou are charged the tokens the provider actually used, never more than this.`
-  }, [blockedNoExtendVideo, blockedNoFirstFrame, costEstimate, currentModel, generationPersistenceGuard, modelId, numVideos, resolvedPrompt.connected, resolvedPrompt.prompt, upscaleMode])
+  }, [blockedNoExtendVideo, blockedNoFirstFrame, blockedUnreadyAssets, costEstimate, currentModel, generationPersistenceGuard, modelId, numVideos, resolvedPrompt.connected, resolvedPrompt.prompt, unreadyMentionNames, upscaleMode])
   const requestGenerate = async () => {
+    if (blockedUnreadyAssets) {
+      toast.error(`Aset referensi belum siap: ${unreadyMentionNames.join(', ')} — generate atau upload dulu.`)
+      return
+    }
     if (blockedNoExtendVideo || submitInFlightRef.current || (generationId && ['submitting', 'in_queue', 'in_progress'].includes(status))) return
     if (costEstimate.isKnown && costEstimate.total >= CREDIT_CONFIRM_THRESHOLD) {
       const msg =
@@ -1159,7 +1267,7 @@ function VideoNodeImpl({ id, data, selected }: NodeProps) {
     <button
       type="button"
       onClick={requestGenerate}
-      disabled={isGenerating || blockedNoFirstFrame || blockedNoExtendVideo || promptState.disabled || !generationPersistenceGuard.allowed}
+      disabled={isGenerating || blockedNoFirstFrame || blockedNoExtendVideo || blockedUnreadyAssets || promptState.disabled || !generationPersistenceGuard.allowed}
       className="flex h-8 items-center justify-center gap-1.5 rounded-[11px] bg-[#18181b] px-3 text-white shadow-sm transition-all duration-150 hover:bg-[#27272a] active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-40"
       title={hasRun ? `Regenerate — ${generateTooltip}` : generateTooltip}
     >
@@ -1436,6 +1544,14 @@ function VideoNodeImpl({ id, data, selected }: NodeProps) {
             <div className="absolute bottom-2 left-2 right-2 rounded-lg border border-amber-500/30 bg-amber-950/90 px-2.5 py-1.5">
               <span className="text-[10px] font-medium text-amber-200">
                 Mode Frame butuh first frame. Hubungkan gambar ke handle biru (First frame).
+              </span>
+            </div>
+          )}
+
+          {!error && !blockedNoFirstFrame && blockedUnreadyAssets && (
+            <div className="absolute bottom-2 left-2 right-2 rounded-lg border border-amber-500/40 bg-amber-950/95 px-2.5 py-2 shadow-sm">
+              <span className="block text-[10.5px] font-medium leading-snug text-amber-100">
+                Aset belum siap: <strong>{unreadyMentionNames.slice(0, 3).join(', ')}{unreadyMentionNames.length > 3 ? ` +${unreadyMentionNames.length - 3}` : ''}</strong> — generate atau upload gambar ke folder dulu sebelum render.
               </span>
             </div>
           )}
@@ -1744,6 +1860,18 @@ function VideoNodeImpl({ id, data, selected }: NodeProps) {
             </div>
           ) : status === 'completed' && lastFrameUrl && nextShotModelId && !draftMode ? (
             <div className="flex items-center gap-1.5">
+              {outputUrl && downstreamPromptNode ? (
+                <button
+                  type="button"
+                  onClick={() => { void handleChainToNextPart() }}
+                  disabled={chainingNext}
+                  className="flex h-8 items-center justify-center rounded-[11px] bg-emerald-400 px-2.5 text-zinc-950 shadow-sm transition-colors hover:bg-emerald-300 disabled:cursor-wait disabled:opacity-60"
+                  title="Lock voice & camera vibe into the next Prompt part below using this rendered video"
+                >
+                  {chainingNext ? <CircleNotch size={12} weight="bold" className="animate-spin" /> : <Sparkle size={12} weight="fill" />}
+                  <span className="ml-1 text-[11px] font-bold">Chain → Next</span>
+                </button>
+              ) : null}
               <button
                 type="button"
                 onClick={() => { void createNextShotFromLastFrame() }}
@@ -1753,6 +1881,20 @@ function VideoNodeImpl({ id, data, selected }: NodeProps) {
               >
                 {creatingNextShot ? <CircleNotch size={12} weight="bold" className="animate-spin" /> : <Plus size={12} weight="bold" />}
                 <span className="ml-1 text-[11px] font-bold">Next shot</span>
+              </button>
+              {generateButton}
+            </div>
+          ) : status === 'completed' && outputUrl && downstreamPromptNode && !draftMode ? (
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => { void handleChainToNextPart() }}
+                disabled={chainingNext}
+                className="flex h-8 items-center justify-center rounded-[11px] bg-emerald-400 px-2.5 text-zinc-950 shadow-sm transition-colors hover:bg-emerald-300 disabled:cursor-wait disabled:opacity-60"
+                title="Lock voice & camera vibe into the next Prompt part below using this rendered video"
+              >
+                {chainingNext ? <CircleNotch size={12} weight="bold" className="animate-spin" /> : <Sparkle size={12} weight="fill" />}
+                <span className="ml-1 text-[11px] font-bold">Chain → Next</span>
               </button>
               {generateButton}
             </div>

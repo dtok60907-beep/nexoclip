@@ -12,6 +12,9 @@ import {
 import {
   buildApprovalCanvasSeedPayload,
   buildCanvasSeedPayload,
+  countSpokenWords,
+  matchesReferenceVideoDialogue,
+  normalizeMarketingVideoSegment,
   selectRelevantProducts,
   weaveMentionsIntoPrompt,
 } from './marketingArtifactsService.js';
@@ -23,23 +26,23 @@ import {
 
 test('resolveMarketingVideoSpec maps UI slugs to real provider models and clamps duration', () => {
   const s25 = resolveMarketingVideoSpec({ videoModel: 'seedance-2.5', duration: 12, aspectRatio: '9:16', resolution: '720p' });
-  assert.equal(s25.model, 'bytedance/seedance-2.5');
+  assert.equal(s25.model, 'tencent/wand-vega-video-1.5-pro');
   assert.equal(s25.parameters.duration, 12);
   assert.equal(s25.parameters.resolution, '720p');
   assert.equal(s25.parameters.aspectRatio, '9:16');
   assert.equal(s25.parameters.generateAudio, true);
 
-  const kling = resolveMarketingVideoSpec({ videoModel: 'kling-3.0-pro', duration: 99, aspectRatio: '16:9' });
-  assert.equal(kling.model, 'kwaivgi/kling-v3.0-pro');
-  assert.equal(kling.parameters.duration, 15);
-  assert.equal(kling.parameters.resolution, undefined);
+  const kling = resolveMarketingVideoSpec({ videoModel: 'kling-video-v4', duration: 99, aspectRatio: '16:9' });
+  assert.equal(kling.model, 'tencent/kling-video-v4');
+  assert.equal(kling.parameters.duration, 30);
+  assert.equal(kling.parameters.resolution, '1080p');
 
-  const veo = resolveMarketingVideoSpec({ videoModel: 'veo-3', duration: 20 });
-  assert.equal(veo.model, 'google/veo-3.1-fast');
-  assert.equal(veo.parameters.duration, 8);
-  assert.equal(veo.parameters.resolution, '1080p');
+  const vega = resolveMarketingVideoSpec({ videoModel: 'wand-vega-video-1.5-pro', duration: 20 });
+  assert.equal(vega.model, 'tencent/wand-vega-video-1.5-pro');
+  assert.equal(vega.parameters.duration, 20);
+  assert.equal(vega.parameters.resolution, '1080p');
 
-  const wan = resolveMarketingVideoSpec({ videoModel: 'wan-2.6', duration: 1 });
+  const wan = resolveMarketingVideoSpec({ videoModel: 'w3.0-video', duration: 1 });
   assert.equal(wan.model, 'w3.0-video');
   assert.equal(wan.parameters.duration, 2);
   assert.equal(wan.parameters.generateAudio, undefined);
@@ -93,7 +96,7 @@ test('executeGenerateVideo reserves a real video job and publishes to BullMQ', a
   });
 
   assert.equal(reservedInput.kind, 'video');
-  assert.equal(reservedInput.model, 'bytedance/seedance-2.5');
+  assert.equal(reservedInput.model, 'tencent/wand-vega-video-1.5-pro');
   assert.equal(reservedInput.idempotencyKey, 'mkt-vid:appr-42');
   assert.equal(reservedInput.parameters.duration, 10);
   assert.equal(published, true);
@@ -326,7 +329,7 @@ test('optimizeSeedancePrompt enforces Imperfection First negative guardrails eve
   assert.equal(needsSeedanceOptimization('Studio lighting 8k ultra cinematic stock photo of smiling model.'), true);
 });
 
-test('buildImperfectionFirstAvatarPrompt enforces smartphone realism and anti-studio negative guardrails', () => {
+test('buildImperfectionFirstAvatarPrompt enforces Dramagic 16:9 photorealistic reference sheet without anime/3D or leaked text', () => {
   const prompt = buildImperfectionFirstAvatarPrompt({
     name: 'Raka',
     appearance: '25yo Indonesian male gym regular, short dark hair, friendly tired eyes',
@@ -334,13 +337,15 @@ test('buildImperfectionFirstAvatarPrompt enforces smartphone realism and anti-st
     setting: 'post-workout Jakarta apartment corner',
     lighting: 'afternoon window daylight',
   });
-  assert.match(prompt, /Imperfection First/i);
+  assert.match(prompt, /Character reference sheet, one 16:9 image on a plain light-grey studio background/i);
+  assert.match(prompt, /Not an illustration, not a 3D render, not anime, not a cartoon, not CGI/i);
   assert.match(prompt, /visible pores/i);
-  assert.match(prompt, /STRICTLY AVOID:.*studio lighting.*stock photo.*over-polished/i);
+  assert.doesNotMatch(prompt, /Imperfection First/i);
+  assert.doesNotMatch(prompt, /Jakarta apartment corner/i);
   assert.match(prompt, /faded charcoal gym t-shirt/i);
 });
 
-test('executeGenerateBrandAvatar generates UGC portrait via AI Influencer model and saves directly to My Brand avatars + Ad Agent history', async () => {
+test('executeGenerateBrandAvatar generates a Seedream character sheet and saves its reusable reference sheet to My Brand', async () => {
   let savedBrandData = null;
   let capturedPrompt = '';
   let capturedModel = '';
@@ -377,9 +382,10 @@ test('executeGenerateBrandAvatar generates UGC portrait via AI Influencer model 
     },
   });
 
-  assert.equal(capturedModel, 'google/gemini-3-pro-image');
-  assert.equal(result.engine, 'ai-influencer');
-  assert.match(capturedPrompt, /Imperfection First/i);
+  assert.equal(capturedModel, 'tencent/seedream-5.0-pro');
+  assert.equal(result.engine, 'character-reference-sheet');
+  assert.match(capturedPrompt, /Character reference sheet, one 16:9 image/i);
+  assert.match(capturedPrompt, /Not an illustration, not a 3D render, not anime/i);
   assert.equal(result.mediaType, 'avatar');
   assert.equal(result.savedToMyBrand, true);
   assert.equal(result.url, '/api/assets/55555555-5555-4555-8555-555555555555/download?workspace_id=ws-1');
@@ -387,6 +393,7 @@ test('executeGenerateBrandAvatar generates UGC portrait via AI Influencer model 
   assert.equal(savedBrandData.avatars.length, 1);
   assert.equal(savedBrandData.avatars[0].name, 'Raka');
   assert.equal(savedBrandData.avatars[0].imageUrl, '/api/assets/55555555-5555-4555-8555-555555555555/download?workspace_id=ws-1');
+  assert.equal(savedBrandData.avatars[0].referenceSheet.assetId, '55555555-5555-4555-8555-555555555555');
   assert.equal(savedBrandData.avatars[0].wardrobe, 'oversized washed olive cotton tee');
   assert.equal(savedBrandData.avatars[0].voiceStyle, 'Santai Jakarta, jujur & cepat');
   assert.equal(savedBrandData.history.length, 1);
@@ -415,6 +422,7 @@ test('buildCanvasSeedPayload auto-seeds My Brand avatars into Canvas character f
           name: 'Raka',
           description: '26yo Indonesian gym regular',
           imageUrl: '/api/assets/55555555-5555-4555-8555-555555555555/download',
+          referenceSheet: { assetId: '66666666-6666-4666-8666-666666666666', imageUrl: '/api/assets/66666666-6666-4666-8666-666666666666/download' },
           wardrobe: 'washed olive tee',
         },
       ],
@@ -428,7 +436,7 @@ test('buildCanvasSeedPayload auto-seeds My Brand avatars into Canvas character f
   const propFolder = seed.folders.find((f) => f.type === 'prop');
   assert.ok(charFolder, 'should create character folder from My Brand avatar');
   assert.equal(charFolder.tag, 'Raka');
-  assert.equal(charFolder.assets[0].workspaceAssetId, '55555555-5555-4555-8555-555555555555');
+  assert.equal(charFolder.assets[0].workspaceAssetId, '66666666-6666-4666-8666-666666666666');
   assert.ok(propFolder, 'should create prop folder from product');
   assert.equal(propFolder.tag, 'New-Evowhey');
   assert.match(seed.visualPrompt, /@Raka/);
@@ -472,8 +480,60 @@ test('weaveMentionsIntoPrompt normalizes shortened @New-Evowhey to exact folder 
   assert.equal(woven.startsWith('SHOT 1:'), true);
 });
 
+test('multi-clip prompt normalization preserves energetic pace, grows dialogue duration, and rebases shot timestamps', () => {
+  assert.equal(countSpokenWords('90% UGC UMKM Rp229 ribu'), 16);
+  const folders = [
+    { name: 'Dinda Permata', tag: 'Dinda-Permata', type: 'character' },
+    { name: 'Rooftop Golden Hour', tag: 'Rooftop-Golden-Hour', type: 'location' },
+    { name: 'Coffee Shop', tag: 'Coffee-Shop', type: 'location' },
+    { name: 'Laptop Workspace', tag: 'Laptop-Workspace', type: 'prop' },
+  ];
+  const normalized = normalizeMarketingVideoSegment({
+    durationSeconds: 20,
+    maxDuration: 30,
+    folders,
+    prompt: 'SHOT 1 (20–27s): @Dinda-Permata at @Rooftop-Golden-Hour. SHOT 2 (27–30s): @Dinda-Permata. AUDIO: fast-paced speech: {AI hemat 90% UGC UMKM Rp229 ribu.}',
+  });
+  assert.match(normalized.prompt, /SHOT 1 \(0–7s\)/);
+  assert.match(normalized.prompt, /SHOT 2 \(7–10s\)/);
+  assert.match(normalized.prompt, /fast-paced speech/);
+  assert.doesNotMatch(normalized.prompt, /natural conversational pace with brief natural breaths/);
+  assert.match(normalized.prompt, /@Dinda-Permata/);
+  assert.match(normalized.prompt, /@Rooftop-Golden-Hour/);
+  assert.doesNotMatch(normalized.prompt, /Coffee-Shop|Laptop-Workspace/);
+  assert.equal(normalized.durationSeconds, 20);
+  assert.equal(normalized.overBudget, false);
+
+  const long = normalizeMarketingVideoSegment({ prompt: `{${'kata '.repeat(70)}}`, durationSeconds: 20, maxDuration: 30 });
+  assert.equal(long.durationSeconds, 28);
+  assert.equal(long.overBudget, false);
+
+  const tooLong = normalizeMarketingVideoSegment({
+    prompt: `SHOT 1 (20–30s): Creator speaks fast-paced. SHOT 2 (30–40s): Creator continues. AUDIO: {${'kata '.repeat(80)}}`,
+    durationSeconds: 20,
+    maxDuration: 30,
+  });
+  assert.equal(tooLong.durationSeconds, 30);
+  assert.equal(tooLong.overBudget, true);
+  assert.match(tooLong.prompt, /SHOT 1 \(0–15s\)/);
+  assert.match(tooLong.prompt, /SHOT 2 \(15–30s\)/);
+
+  const clonedSegments = [
+    { prompt: 'AUDIO: {Video ini seratus persen AI generated, banget!}' },
+    { prompt: 'AUDIO: {Coba sekarang juga.}' },
+  ];
+  assert.equal(matchesReferenceVideoDialogue(clonedSegments, 'Video ini seratus persen AI generated banget Coba sekarang juga'), true);
+  assert.equal(matchesReferenceVideoDialogue(clonedSegments, 'Video ini seratus persen AI generated banget Coba sekarang juga ya'), false);
+  const clonePacing = normalizeMarketingVideoSegment({ prompt: `AUDIO: fast-paced {${'kata '.repeat(70)}}`, durationSeconds: 20, maxDuration: 30, preserveOriginalDuration: true });
+  assert.equal(clonePacing.durationSeconds, 20);
+  assert.equal(clonePacing.overBudget, false);
+  assert.match(clonePacing.prompt, /fast-paced/);
+});
+
 test('executeGenerateSceneKit + buildApprovalCanvasSeedPayload packs Avatar, Location A/B, Product Sub-Props A/B/C, and Extra Props into Canvas folders', async () => {
   let kfCount = 0;
+  const generatedPrompts = [];
+  const progressUpdates = [];
   const kitResult = await executeGenerateSceneKit({
     workspaceId: 'ws-1',
     userId: 'usr-1',
@@ -492,7 +552,7 @@ test('executeGenerateSceneKit + buildApprovalCanvasSeedPayload packs Avatar, Loc
         productName: 'New Evowhey with Evosorption',
         shots: [
           { label: 'Prop B · Tutup Dibuka', prompt: 'Opened whey tub showing rich chocolate powder inside' },
-          { label: 'Prop C · Disekop', prompt: 'Close-up scoop lifting chocolate whey powder from opened tub' },
+          { label: 'Prop C · Disekop', prompt: 'Close-up scoop lifting chocolate whey powder from opened tub', inUse: true },
         ],
       },
       extraProps: [
@@ -500,8 +560,10 @@ test('executeGenerateSceneKit + buildApprovalCanvasSeedPayload packs Avatar, Loc
       ],
     },
     db: {},
+    onProgress: async (update) => progressUpdates.push(update),
     deps: {
-      executeGenerateKeyframe: async () => {
+      executeGenerateKeyframe: async ({ prompt }) => {
+        generatedPrompts.push(prompt);
         kfCount += 1;
         const uuid = `66666666-6666-4666-8666-66666666660${kfCount}`;
         return { assetId: uuid, url: `/api/assets/${uuid}/download`, model: 'bytedance-seed/seedream-4.5', creditsCharged: 8 };
@@ -515,6 +577,9 @@ test('executeGenerateSceneKit + buildApprovalCanvasSeedPayload packs Avatar, Loc
   assert.equal(kitResult.totalAssets, 6);
   assert.equal(kitResult.location.assets.length, 2);
   assert.equal(kitResult.productSubProps.assets.length, 2);
+  assert.equal(kitResult.productSubProps.assets[1].sheetType, 'prop_in_use');
+  assert.match(generatedPrompts.find((prompt) => prompt.includes('Product-in-use reference sheet')), /never show a face/i);
+  assert.equal(progressUpdates.at(-1).progress, 100);
   assert.equal(kitResult.extraProps.length, 1);
 
   const seed = buildApprovalCanvasSeedPayload({
@@ -542,6 +607,39 @@ test('executeGenerateSceneKit + buildApprovalCanvasSeedPayload packs Avatar, Loc
   assert.match(seed.visualPrompt, /@New-Evowhey-with-Evosorption/);
   assert.match(seed.visualPrompt, /@Kamar-Kosan-Jakarta/);
   assert.match(seed.visualPrompt, /@Skop-Whey/);
+});
+
+test('scene kit creates a missing My Brand character sheet from its portrait, persists it, then reuses it', async () => {
+  const avatar = {
+    id: 'av-raka', name: 'Raka', description: 'Indonesian gym creator',
+    imageUrl: '/api/assets/11111111-1111-4111-8111-111111111111/download?workspace_id=ws-1',
+    assetId: '11111111-1111-4111-8111-111111111111', wardrobe: 'washed olive tee',
+  };
+  let brand = { brandName: 'Evolene', avatars: [avatar], history: [] };
+  const seen = [];
+  let generated = 0;
+  const deps = {
+    getWorkspaceBrandKit: async () => brand,
+    saveWorkspaceBrandKit: async (_db, { data }) => { brand = data; },
+    createStorage: () => ({ createDownloadUrl: async () => ({ url: 'https://assets.example/raka.png?signature=ok' }) }),
+    executeGenerateBrandAvatar: async () => { throw new Error('AI Influencer must not run from Marketing scene kits'); },
+    executeGenerateKeyframe: async ({ model, prompt, referenceImages }) => {
+      generated += 1;
+      seen.push({ model, prompt, referenceImages });
+      return { assetId: '22222222-2222-4222-8222-222222222222', url: '/api/assets/22222222-2222-4222-8222-222222222222/download', model, creditsCharged: 8 };
+    },
+  };
+  const first = await executeGenerateSceneKit({ workspaceId: 'ws-1', userId: 'usr-1', sceneKit: { avatar: { name: 'Raka' } }, db: { query: async () => ({ rows: [{ storage_key: 'ws-1/source.png' }] }) }, deps });
+  assert.equal(generated, 1);
+  assert.deepEqual(seen[0].referenceImages, ['https://assets.example/raka.png?signature=ok']);
+  assert.equal(seen[0].model, 'tencent/seedream-5.0-pro');
+  assert.match(seen[0].prompt, /preserve that exact person identity/i);
+  assert.equal(brand.avatars[0].referenceSheet.assetId, '22222222-2222-4222-8222-222222222222');
+  assert.equal(first.avatar.url, '/api/assets/22222222-2222-4222-8222-222222222222/download?workspace_id=ws-1');
+
+  const second = await executeGenerateSceneKit({ workspaceId: 'ws-1', userId: 'usr-1', sceneKit: { avatar: { name: 'Raka' } }, db: {}, deps });
+  assert.equal(generated, 1, 'the saved reference sheet should be reused without another image call');
+  assert.equal(second.avatar.assetId, '22222222-2222-4222-8222-222222222222');
 });
 
 test('collectThreadVideoReferenceImages auto-attaches Step 1 Scene Kit avatar, backgrounds, sub-props, and extra props for direct chat video render', async () => {

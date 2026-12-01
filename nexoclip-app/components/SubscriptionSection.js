@@ -11,6 +11,7 @@ import {
   ShieldCheck,
   Sparkles,
 } from 'lucide-react';
+import { subscriptionToCheck } from '../src/lib/billing/subscriptionPayment.js';
 import { saasFetch } from '../src/lib/saas/api.js';
 import { ENTERPRISE_POINTS, ENTERPRISE_WHATSAPP_URL, usualRows, useModelPrices } from './publicPricing';
 import { NxBillingPlansSkeleton } from './ui/nx-loading';
@@ -193,10 +194,10 @@ export default function SubscriptionSection({ workspaceId, onCompleted, onRequir
     };
   }, [load]);
 
-  // Back from Pakasir with ?subscription=<order>: poll until it settles.
+  const latestOrders = data?.orders;
   useEffect(() => {
     if (!workspaceId) return undefined;
-    const orderId = new URLSearchParams(window.location.search).get('subscription');
+    const orderId = subscriptionToCheck(window.location.search, latestOrders);
     if (!orderId) return undefined;
     let attempts = 0;
     let timer;
@@ -232,7 +233,7 @@ export default function SubscriptionSection({ workspaceId, onCompleted, onRequir
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [workspaceId, load]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [latestOrders, workspaceId, load]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (loading && !data) return <NxBillingPlansSkeleton count={3} />;
   if (!data?.enabled) return null;

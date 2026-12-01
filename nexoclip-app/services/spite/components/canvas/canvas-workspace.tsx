@@ -91,6 +91,7 @@ import { RealtimePresenceOverlay } from './realtime-presence'
 import { CanvasCollaborationProvider, deleteNodesWithGroups, groupNodesWithCommands, ungroupNodesWithCommands } from './canvas-collaboration'
 import { useCanvasCollaboration } from './canvas-collaboration'
 import { resolveFollowTarget } from '@/lib/canvas-node-interactions'
+import { computeTidyBoardLayout } from '@/lib/canvas-auto-layout'
 import { selectLegacyNoteDeletionIds } from '@/lib/legacy-notes'
 import { uploadMediaFile } from '@/lib/upload-media'
 import { setLocalUploadPreview } from '@/lib/local-upload-previews'
@@ -673,7 +674,7 @@ function CanvasInner({ projectId }: { projectId: string }) {
 
   const [minimapOpen, setMinimapOpen] = useState(true)
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number; flowPos: { x: number; y: number } } | null>(null)
-  const { fitView, screenToFlowPosition, setCenter, getNodes, getViewport } = useReactFlow()
+  const { fitView, screenToFlowPosition, setCenter, getNodes, getEdges, getViewport } = useReactFlow()
   const flowRef = useRef<HTMLDivElement>(null)
 
   // Drag-to-create: dragging a connection off an output handle and
@@ -780,54 +781,103 @@ function CanvasInner({ projectId }: { projectId: string }) {
   }, [allowDocumentMutation, getNodes, fitView, screenToFlowPosition, commands, activeSceneId, updateNodeInternals])
 
   // Auto-populate a fresh Canvas board when opened from AI Creative Marketing ("Open in Canvas"):
-  // 1. Creates real Props / Character / Location / General folders in the project with canonical workspace assets.
-  // 2. Populates PromptNode with active @mentions pointing to those folders.
-  // 3. Configures VideoNode with Seedance 2.5 Omni (`modelId: 'seedance-2.5'`, native audio, 9:16).
-  // Use stable refs for ReactFlow/Yjs callbacks so hydration re-renders never abort an in-flight seed!
+  // 1. Reads instant pre-fetched seed from localStorage (zero duplicate LLM latency), falling back to API.
+  // 2. Creates real Props / Character / Location / General folders in the project with canonical workspace assets.
+  // 3. Populates PromptNode with active @mentions pointing to those folders + selected Omni VideoNode.
+  // Use stable refs so Yjs/scene hydration re-renders never abort an in-flight seed!
+  const handleTidyLayout = useCallback((silent = false) => {
+    if (!allowDocumentMutation) return
+    const currentSceneNodes = getNodes()
+    const currentSceneEdges = getEdges()
+    const patches = computeTidyBoardLayout(currentSceneNodes, currentSceneEdges)
+    if (!patches.length) return
+    commands.batch(({ patchNode, patchNodeData }) => {
+      for (const item of patches) {
+        patchNode(item.id, { position: item.position } as never)
+        if (typeof item.width === 'number') {
+          patchNodeData(item.id, { width: item.width })
+        }
+      }
+    })
+    window.setTimeout(() => {
+      patches.forEach((p) => updateNodeInternals(p.id))
+      fitView({
+        nodes: patches.map((p) => ({ id: p.id })),
+        duration: 320,
+        padding: 0.2,
+        maxZoom: 1,
+      })
+    }, 90)
+    if (!silent) {
+      toast.success('Canvas layout tidied')
+    }
+  }, [allowDocumentMutation, getNodes, getEdges, commands, updateNodeInternals, fitView])
+
   const marketingSeedDoneRef = useRef<string | null>(null)
   const marketingSeedInFlightRef = useRef<string | null>(null)
-  const marketingSeedFnsRef = useRef({ getNodes, fitView, commands, updateNodeInternals })
-  marketingSeedFnsRef.current = { getNodes, fitView, commands, updateNodeInternals }
+  const marketingSeedSceneRef = useRef<string>(activeSceneId)
+  marketingSeedSceneRef.current = activeSceneId
+  const marketingSeedFnsRef = useRef({ getNodes, getEdges, fitView, commands, updateNodeInternals, handleTidyLayout })
+  marketingSeedFnsRef.current = { getNodes, getEdges, fitView, commands, updateNodeInternals, handleTidyLayout }
 
   useEffect(() => {
-    if (!allowDocumentMutation || typeof window === 'undefined' || !projectId || !activeSceneId) return
+    if (!allowDocumentMutation || typeof window === 'undefined' || !projectId || !marketingSeedSceneRef.current) return
     const params = new URLSearchParams(window.location.search)
     const deliverableSeedId = params.get('marketingSeed')
     const approvalSeedId = params.get('marketingApprovalSeed')
+    const storageKey = `nexoclip_canvas_seed:${projectId}`
+    let cachedSeed: Record<string, unknown> | null = null
+    try {
+      const raw = window.localStorage.getItem(storageKey)
+      if (raw) cachedSeed = JSON.parse(raw)
+    } catch {
+      cachedSeed = null
+    }
     const seedKey = deliverableSeedId
       ? `deliverable:${deliverableSeedId}`
       : approvalSeedId
         ? `approval:${approvalSeedId}`
-        : ''
+        : cachedSeed
+          ? `cached:${projectId}`
+          : ''
     if (!seedKey) return
     if (marketingSeedDoneRef.current === seedKey || marketingSeedInFlightRef.current === seedKey) return
     if (marketingSeedFnsRef.current.getNodes().length > 0) {
       marketingSeedDoneRef.current = seedKey
+      try { window.localStorage.removeItem(storageKey) } catch {}
       return
     }
     marketingSeedInFlightRef.current = seedKey
     const wsId = params.get('marketingWorkspace') || ''
+    const videoModelParam = params.get('videoModel') || ''
+    const vmQs = videoModelParam ? `?videoModel=${encodeURIComponent(videoModelParam)}` : ''
     const seedEndpoint = deliverableSeedId
-      ? `/api/marketing/deliverables/${encodeURIComponent(deliverableSeedId)}/canvas-seed`
-      : `/api/marketing/approvals/${encodeURIComponent(approvalSeedId!)}/canvas-seed`
+      ? `/api/marketing/deliverables/${encodeURIComponent(deliverableSeedId)}/canvas-seed${vmQs}`
+      : approvalSeedId
+        ? `/api/marketing/approvals/${encodeURIComponent(approvalSeedId)}/canvas-seed${vmQs}`
+        : ''
 
-    let cancelled = false
+    let unmounted = false
     ;(async () => {
       try {
-        const res = await fetch(seedEndpoint, {
-          credentials: 'include',
-          headers: wsId ? { 'x-workspace-id': wsId } : undefined,
-        })
-        if (!res.ok || cancelled) {
+        let seed: Record<string, unknown> | null = cachedSeed
+        if (!seed && seedEndpoint) {
+          const res = await fetch(seedEndpoint, {
+            credentials: 'include',
+            headers: wsId ? { 'x-workspace-id': wsId } : undefined,
+          })
+          if (!res.ok || unmounted) {
+            if (marketingSeedInFlightRef.current === seedKey) marketingSeedInFlightRef.current = null
+            return
+          }
+          const payload = await res.json().catch(() => null)
+          seed = payload?.seed || null
+        }
+        if (!seed || unmounted || marketingSeedFnsRef.current.getNodes().length > 0) {
           if (marketingSeedInFlightRef.current === seedKey) marketingSeedInFlightRef.current = null
           return
         }
-        const payload = await res.json().catch(() => null)
-        const seed = payload?.seed
-        if (!seed || cancelled || marketingSeedFnsRef.current.getNodes().length > 0) {
-          if (marketingSeedInFlightRef.current === seedKey) marketingSeedInFlightRef.current = null
-          return
-        }
+        const targetSceneId = marketingSeedSceneRef.current || activeSceneId
 
         // Step 1: Register assets & create real Canvas Folders (Props / Characters / Locations / General)
         type SeedAsset = { url?: string; mediaType?: string; filename?: string; workspaceAssetId?: string | null }
@@ -842,9 +892,14 @@ function CanvasInner({ projectId }: { projectId: string }) {
         const seedFolders: SeedFolder[] = Array.isArray(seed.folders) ? seed.folders : []
         const createdMentions: CreatedMention[] = []
         const visualPreviewCards: { label: string; url: string; mediaType: 'image' | 'video' | 'audio' }[] = []
+        const activeWsId =
+          wsId ||
+          (typeof window !== 'undefined'
+            ? window.sessionStorage.getItem('nexoclip_workspace_id') || window.localStorage.getItem('nexoclip_workspace_id') || ''
+            : '')
 
         for (const folder of seedFolders) {
-          if (cancelled) return
+          if (unmounted) return
           const folderName = String(folder?.name || '').trim()
           const folderType = ['character', 'prop', 'location', 'general'].includes(String(folder?.type || ''))
             ? String(folder.type)
@@ -855,14 +910,17 @@ function CanvasInner({ projectId }: { projectId: string }) {
           const workspaceAssetIdsMap: Record<string, string> = {}
           const selectedWorkspaceIds: string[] = []
 
-          let addedFolderPreview = false
           for (const item of folder.assets) {
             const rawUrl = String(item?.url || '').trim()
             if (!rawUrl) continue
             const mediaType: 'image' | 'video' | 'audio' =
               item?.mediaType === 'video' || item?.mediaType === 'audio' ? item.mediaType : 'image'
             const canonicalWsId = item?.workspaceAssetId || workspaceAssetIdFromUrl(rawUrl)
-            const assetUrl = canonicalWsId ? `/api/assets/${canonicalWsId}/download` : rawUrl
+            const rawWsMatch = rawUrl.match(/[?&]workspace_id=([^&#]+)/)
+            const resolvedWsId = rawWsMatch ? decodeURIComponent(rawWsMatch[1]) : activeWsId
+            const assetUrl = canonicalWsId
+              ? `/api/assets/${canonicalWsId}/download${resolvedWsId ? `?workspace_id=${encodeURIComponent(resolvedWsId)}` : ''}`
+              : rawUrl
 
             try {
               const regRes = await fetch(withBasePath('/api/assets'), {
@@ -889,9 +947,12 @@ function CanvasInner({ projectId }: { projectId: string }) {
               // continue best-effort
             }
 
-            if (mediaType === 'image' && !addedFolderPreview && visualPreviewCards.length < 4) {
-              visualPreviewCards.push({ label: folderName, url: assetUrl, mediaType })
-              addedFolderPreview = true
+            if (mediaType === 'image' && visualPreviewCards.length < 14) {
+              const cardLabel =
+                folder.assets.length > 1 && item?.filename
+                  ? String(item.filename).replace(/\.(png|jpe?g|webp)$/i, '').replace(/[-_]+/g, ' ')
+                  : folderName
+              visualPreviewCards.push({ label: cardLabel, url: assetUrl, mediaType })
             }
           }
 
@@ -928,60 +989,34 @@ function CanvasInner({ projectId }: { projectId: string }) {
         if (createdMentions.length > 0) {
           window.dispatchEvent(new Event('folders-changed'))
         }
-        if (cancelled || marketingSeedFnsRef.current.getNodes().length > 0) {
+        if (unmounted || marketingSeedFnsRef.current.getNodes().length > 0) {
           if (marketingSeedInFlightRef.current === seedKey) marketingSeedInFlightRef.current = null
           return
         }
 
         const { commands: liveCommands, updateNodeInternals: liveUpdateNodeInternals, fitView: liveFitView } = marketingSeedFnsRef.current
+        const finalSceneId = marketingSeedSceneRef.current || targetSceneId
 
-        // Step 2: Create Brief Note -> Prompt Node (with active @mentions) -> Seedance 2.5 Omni Video Node
+        // Step 2: Build Brief Note + Reference Cards + Paired Prompt -> Video Nodes and compute clean 3-Zone Studio Grid upfront!
         const originX = 120
         const originY = 120
-        const createdIds: string[] = []
+        const draftNodes: ReturnType<typeof makeNode>[] = []
+        const draftEdges: Array<{ source: string; sourceHandle: string; target: string; targetHandle: string }> = []
 
-        const noteNode = makeNode('stickyNote', { x: originX, y: originY }, undefined, activeSceneId, {
-          text: seed.briefNote || seed.projectName || '',
-          color: 'purple',
-          width: 340,
-          height: 260,
-        })
-        liveCommands.createNode(noteNode)
-        createdIds.push(noteNode.id)
+        const seedSegments = Array.isArray(seed.segments)
+          ? (seed.segments as Array<{
+              title?: string
+              duration?: string
+              visualPrompt?: string
+              renderedVideoUrl?: string | null
+            }>).filter((s) => Boolean(s && (s.visualPrompt || s.title)))
+          : []
+        const isMultiClip = seedSegments.length > 1
 
-        const promptNode = makeNode('prompt', { x: originX + 390, y: originY }, undefined, activeSceneId, {
-          text: seed.visualPrompt || '',
-          mentions: createdMentions,
-          width: 420,
-          height: 260,
-        })
-        liveCommands.createNode(promptNode)
-        createdIds.push(promptNode.id)
-
-        const videoNode = makeNode('videoGen', { x: originX + 870, y: originY }, undefined, activeSceneId, {
-          modelId: seed.modelId || 'seedance-2.5',
-          aspectRatio: seed.aspectRatio || '9:16',
-          duration: seed.duration || '8s',
-          resolution: seed.resolution || '720p',
-          enableAudio: seed.enableAudio !== false,
-          ...(seed.renderedVideoUrl ? { outputUrl: seed.renderedVideoUrl } : {}),
-        })
-        liveCommands.createNode(videoNode)
-        createdIds.push(videoNode.id)
-
-        liveCommands.connect({
-          source: promptNode.id,
-          sourceHandle: 'prompt-out',
-          target: videoNode.id,
-          targetHandle: 'prompt-in',
-        })
-
-        // Place clean visual Reference cards below the PromptNode for quick visual inspection on the board
-        // (Seedance 2.5 Omni binds assets via the Props/Characters/Locations folders + @mentions above).
         const previewItems: { label: string; url: string; mediaType: 'image' | 'video' | 'audio' }[] = visualPreviewCards.length
           ? visualPreviewCards
           : (Array.isArray(seed.productImages) ? (seed.productImages as { name?: string; url?: string }[]) : [])
-              .slice(0, 3)
+              .slice(0, 4)
               .filter((img) => Boolean(img?.url))
               .map((img, idx) => ({
                 label: img.name || `Product ${idx + 1}`,
@@ -989,46 +1024,451 @@ function CanvasInner({ projectId }: { projectId: string }) {
                 mediaType: 'image' as const,
               }))
 
-        previewItems.slice(0, 4).forEach((card, idx) => {
-          const refNode = makeNode('reference', { x: originX + 390 + idx * 230, y: originY + 310 }, card.label, activeSceneId, {
+        const noteNode = makeNode('stickyNote', { x: originX, y: originY }, undefined, finalSceneId, {
+          text: String(seed.briefNote || seed.projectName || ''),
+          color: 'purple',
+          width: previewItems.length > 1 ? 676 : 420,
+          height: isMultiClip ? 280 : 250,
+        })
+        draftNodes.push(noteNode)
+
+        previewItems.slice(0, 14).forEach((card, idx) => {
+          const refNode = makeNode('reference', { x: originX, y: originY + 320 + idx * 240 }, card.label, finalSceneId, {
             thumbnail: card.url,
             label: card.label,
             mediaType: card.mediaType,
           })
-          liveCommands.createNode(refNode)
-          createdIds.push(refNode.id)
+          draftNodes.push(refNode)
         })
+
+        if (isMultiClip) {
+          seedSegments.forEach((seg, idx) => {
+            const partLabel = String(seg.title || `Part ${idx + 1}`)
+            const segPromptNode = makeNode('prompt', { x: originX + 786, y: originY + idx * 820 }, partLabel, finalSceneId, {
+              text: String(seg.visualPrompt || seed.visualPrompt || ''),
+              mentions: createdMentions,
+              width: 460,
+              height: 420,
+            })
+            draftNodes.push(segPromptNode)
+
+            const segVideoNode = makeNode('videoGen', { x: originX + 1330, y: originY + idx * 820 }, partLabel, finalSceneId, {
+              modelId: String(seed.modelId || 'seedance-2.5'),
+              aspectRatio: String(seed.aspectRatio || '9:16'),
+              duration: String(seg.duration || seed.duration || '20s'),
+              resolution: String(seed.resolution || '720p'),
+              enableAudio: seed.enableAudio !== false,
+              ...(seg.renderedVideoUrl ? { outputUrl: String(seg.renderedVideoUrl) } : {}),
+            })
+            draftNodes.push(segVideoNode)
+
+            draftEdges.push({
+              source: segPromptNode.id,
+              sourceHandle: 'prompt-out',
+              target: segVideoNode.id,
+              targetHandle: 'prompt-in',
+            })
+          })
+        } else {
+          const promptNode = makeNode('prompt', { x: originX + 786, y: originY }, undefined, finalSceneId, {
+            text: String(seed.visualPrompt || ''),
+            mentions: createdMentions,
+            width: 460,
+            height: 420,
+          })
+          draftNodes.push(promptNode)
+
+          const videoNode = makeNode('videoGen', { x: originX + 1330, y: originY }, undefined, finalSceneId, {
+            modelId: String(seed.modelId || 'seedance-2.5'),
+            aspectRatio: String(seed.aspectRatio || '9:16'),
+            duration: String(seed.duration || '8s'),
+            resolution: String(seed.resolution || '720p'),
+            enableAudio: seed.enableAudio !== false,
+            ...(seed.renderedVideoUrl ? { outputUrl: String(seed.renderedVideoUrl) } : {}),
+          })
+          draftNodes.push(videoNode)
+
+          draftEdges.push({
+            source: promptNode.id,
+            sourceHandle: 'prompt-out',
+            target: videoNode.id,
+            targetHandle: 'prompt-in',
+          })
+        }
+
+        // Apply exact non-overlapping 3-Zone Studio Grid layout BEFORE committing nodes
+        const layoutById = new Map(
+          computeTidyBoardLayout(
+            draftNodes as unknown as Node[],
+            draftEdges.map((e, i) => ({ id: `draft-e-${i}`, ...e })) as Edge[],
+            { originX, originY },
+          ).map((p) => [p.id, p]),
+        )
+        const createdIds: string[] = []
+        for (const n of draftNodes) {
+          const aligned = layoutById.get(n.id)
+          if (aligned) {
+            n.position = aligned.position
+            if (typeof aligned.width === 'number') n.data.width = aligned.width
+          }
+          liveCommands.createNode(n)
+          createdIds.push(n.id)
+        }
+        for (const edge of draftEdges) {
+          liveCommands.connect(edge)
+        }
 
         marketingSeedDoneRef.current = seedKey
         marketingSeedInFlightRef.current = null
+        try { window.localStorage.removeItem(storageKey) } catch {}
 
         // Clean query params so page refresh never re-triggers seeding.
         const cleanUrl = new URL(window.location.href)
         cleanUrl.searchParams.delete('marketingSeed')
         cleanUrl.searchParams.delete('marketingApprovalSeed')
         cleanUrl.searchParams.delete('marketingWorkspace')
+        cleanUrl.searchParams.delete('videoModel')
         window.history.replaceState(null, '', cleanUrl.pathname + cleanUrl.search)
 
-        if (createdMentions.length > 0) {
-          toast.success(`Seedance 2.5 Omni ready · ${createdMentions.length} folders & @mentions wired`)
-        }
+        const label = String(seed.modelLabel || seed.modelId || 'Seedance 2.5 · Omni')
+        toast.success(
+          isMultiClip
+            ? `${label} ready · ${seedSegments.length} video generations & ${createdMentions.length} folders wired`
+            : createdMentions.length > 0
+              ? `${label} ready · ${createdMentions.length} folders & @mentions wired`
+              : `${label} Canvas board ready`,
+        )
 
         window.setTimeout(() => {
           createdIds.forEach((nid) => liveUpdateNodeInternals(nid))
           liveFitView({ nodes: createdIds.map((nid) => ({ id: nid })), duration: 350, padding: 0.25, maxZoom: 1 })
         }, 180)
-      } catch {
+      } catch (err) {
+        console.error('[canvas-seed] failed:', err)
         if (marketingSeedInFlightRef.current === seedKey) marketingSeedInFlightRef.current = null
-        // Non-blocking: user can still work in Canvas manually.
       }
     })()
-    return () => {
-      cancelled = true
+      return () => {
+      unmounted = true
       if (marketingSeedInFlightRef.current === seedKey) {
         marketingSeedInFlightRef.current = null
       }
     }
-  }, [allowDocumentMutation, activeSceneId, projectId])
+  }, [allowDocumentMutation, projectId])
+
+  // Realtime Split-View Bridge: accepts live updates pushed from AI Creative Marketing Chat
+  // (`postMessage({ type: 'nexoclip:marketing-sync', seed })`) to add new Reference Sheet folders/cards,
+  // upgrade single-clip boards to multi-clip `Prompt → Video` rows, or attach completed video outputs
+  // without reloading or overwriting user-edited prompts!
+  useEffect(() => {
+    if (!allowDocumentMutation || typeof window === 'undefined' || !projectId) return
+    let active = true
+
+    const handleMarketingSync = async (event: MessageEvent) => {
+      if (event.origin !== window.location.origin) return
+      const msg = event.data
+      if (!msg || typeof msg !== 'object') return
+      if (msg.type === 'nexoclip:tidy-layout') {
+        marketingSeedFnsRef.current.handleTidyLayout(false)
+        return
+      }
+      if (msg.type !== 'nexoclip:marketing-sync' || !msg.seed) return
+      const seed = msg.seed as Record<string, unknown>
+      const syncWsId =
+        String(msg.workspaceId || '') ||
+        window.sessionStorage.getItem('nexoclip_workspace_id') ||
+        window.localStorage.getItem('nexoclip_workspace_id') ||
+        ''
+
+      try {
+        type SeedAsset = { url?: string; mediaType?: string; filename?: string; workspaceAssetId?: string | null }
+        type SeedFolder = { name?: string; tag?: string; type?: string; description?: string; assets?: SeedAsset[] }
+        type CreatedMention = {
+          folderId: string
+          name: string
+          selectedAssetIds: string[]
+          selectedWorkspaceAssetIds?: string[]
+        }
+
+        // Load existing folders so we reuse & append rather than duplicating folders
+        const existingFoldersRes = await fetch(withBasePath(`/api/folders?projectId=${encodeURIComponent(projectId)}`), {
+          credentials: 'include',
+          cache: 'no-store',
+        }).catch(() => null)
+        const existingFoldersJson = existingFoldersRes?.ok ? await existingFoldersRes.json().catch(() => []) : []
+        const existingByName = new Map<string, { id: string; name: string; assetIds: string[] }>()
+        if (Array.isArray(existingFoldersJson)) {
+          for (const f of existingFoldersJson) {
+            if (f?.id && f?.name) {
+              existingByName.set(String(f.name).trim().toLowerCase(), {
+                id: String(f.id),
+                name: String(f.name),
+                assetIds: Array.isArray(f.assets) ? f.assets.map((a: { id?: string }) => String(a?.id || '')).filter(Boolean) : [],
+              })
+            }
+          }
+        }
+
+        const seedFolders: SeedFolder[] = Array.isArray(seed.folders) ? (seed.folders as SeedFolder[]) : []
+        const syncedMentions: CreatedMention[] = []
+        const newRefCards: { label: string; url: string; mediaType: 'image' | 'video' | 'audio' }[] = []
+        let foldersMutated = false
+
+        for (const folder of seedFolders) {
+          if (!active) return
+          const folderName = String(folder?.name || '').trim()
+          const folderType = ['character', 'prop', 'location', 'general'].includes(String(folder?.type || ''))
+            ? String(folder.type)
+            : 'prop'
+          if (!folderName || !Array.isArray(folder.assets) || !folder.assets.length) continue
+
+          const assetIds: string[] = []
+          const workspaceAssetIdsMap: Record<string, string> = {}
+          const selectedWorkspaceIds: string[] = []
+
+          for (const item of folder.assets) {
+            const rawUrl = String(item?.url || '').trim()
+            if (!rawUrl) continue
+            const mediaType: 'image' | 'video' | 'audio' =
+              item?.mediaType === 'video' || item?.mediaType === 'audio' ? item.mediaType : 'image'
+            const canonicalWsId = item?.workspaceAssetId || workspaceAssetIdFromUrl(rawUrl)
+            const rawWsMatch = rawUrl.match(/[?&]workspace_id=([^&#]+)/)
+            const resolvedWsId = rawWsMatch ? decodeURIComponent(rawWsMatch[1]) : syncWsId
+            const assetUrl = canonicalWsId
+              ? `/api/assets/${canonicalWsId}/download${resolvedWsId ? `?workspace_id=${encodeURIComponent(resolvedWsId)}` : ''}`
+              : rawUrl
+
+            try {
+              const regRes = await fetch(withBasePath('/api/assets'), {
+                method: 'POST',
+                credentials: 'include',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  url: assetUrl,
+                  type: mediaType,
+                  filename: item?.filename || folderName,
+                  projectId,
+                }),
+              })
+              const regJson = await regRes.json().catch(() => null)
+              const registeredId = regJson?.id ? String(regJson.id) : null
+              if (regRes.ok && registeredId) {
+                assetIds.push(registeredId)
+                if (canonicalWsId) {
+                  workspaceAssetIdsMap[registeredId] = canonicalWsId
+                  selectedWorkspaceIds.push(canonicalWsId)
+                }
+              }
+            } catch {}
+
+            if (mediaType === 'image' && newRefCards.length < 14) {
+              const cardLabel =
+                folder.assets.length > 1 && item?.filename
+                  ? String(item.filename).replace(/\.(png|jpe?g|webp)$/i, '').replace(/[-_]+/g, ' ')
+                  : folderName
+              newRefCards.push({ label: cardLabel, url: assetUrl, mediaType })
+            }
+          }
+
+          if (!assetIds.length) continue
+          const existing = existingByName.get(folderName.toLowerCase())
+          if (existing) {
+            syncedMentions.push({
+              folderId: existing.id,
+              name: existing.name,
+              selectedAssetIds: assetIds,
+              ...(selectedWorkspaceIds.length ? { selectedWorkspaceAssetIds: selectedWorkspaceIds } : {}),
+            })
+          } else {
+            try {
+              const folderRes = await fetch(withBasePath('/api/folders'), {
+                method: 'POST',
+                credentials: 'include',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  name: folderName,
+                  description: folder.description || `Imported from AI Creative Marketing (${folderType})`,
+                  type: folderType,
+                  assetIds,
+                  workspaceAssetIds: workspaceAssetIdsMap,
+                  projectId,
+                }),
+              })
+              const folderJson = await folderRes.json().catch(() => null)
+              if (folderRes.ok && folderJson?.id) {
+                foldersMutated = true
+                syncedMentions.push({
+                  folderId: String(folderJson.id),
+                  name: folderName,
+                  selectedAssetIds: assetIds,
+                  ...(selectedWorkspaceIds.length ? { selectedWorkspaceAssetIds: selectedWorkspaceIds } : {}),
+                })
+              }
+            } catch {}
+          }
+        }
+
+        if (foldersMutated) {
+          window.dispatchEvent(new Event('folders-changed'))
+        }
+        if (!active) return
+
+        const { getNodes: liveGetNodes, commands: liveCommands, updateNodeInternals: liveUpdateNodeInternals, fitView: liveFitView } =
+          marketingSeedFnsRef.current
+        const currentNodes = liveGetNodes()
+        const sceneId = marketingSeedSceneRef.current || 'scene-1'
+        const createdIds: string[] = []
+        const originX = 120
+        const originY = 120
+
+        // 1) Add any missing Reference Sheet cards onto the board
+        const existingRefUrls = new Set(
+          currentNodes
+            .filter((n) => n.type === 'reference')
+            .map((n) => String((n.data as Record<string, unknown>)?.thumbnail || '').split('?')[0])
+            .filter(Boolean),
+        )
+        let refIdx = currentNodes.filter((n) => n.type === 'reference').length
+        for (const card of newRefCards) {
+          const baseKey = card.url.split('?')[0]
+          if (existingRefUrls.has(baseKey)) continue
+          existingRefUrls.add(baseKey)
+          const refPos = {
+            x: originX + (refIdx % 2) * 230,
+            y: originY + 360 + Math.floor(refIdx / 2) * 250,
+          }
+          refIdx += 1
+          const refNode = makeNode('reference', refPos, card.label, sceneId, {
+            thumbnail: card.url,
+            label: card.label,
+            mediaType: card.mediaType,
+          })
+          liveCommands.createNode(refNode)
+          createdIds.push(refNode.id)
+        }
+
+        // 2) Sync multi-clip or single-clip Prompt -> Video generation rows
+        const seedSegments = Array.isArray(seed.segments)
+          ? (seed.segments as Array<{
+              title?: string
+              duration?: string
+              visualPrompt?: string
+              renderedVideoUrl?: string | null
+            }>).filter((s) => Boolean(s && (s.visualPrompt || s.title)))
+          : []
+        const existingVideoNodes = currentNodes.filter((n) => n.type === 'videoGen')
+        const existingPromptNodes = currentNodes.filter((n) => n.type === 'prompt')
+
+        if (seedSegments.length > 1 && existingVideoNodes.length < seedSegments.length) {
+          // Update Row 0 if a single placeholder row exists and hasn't rendered yet, then append Rows 1..N-1
+          const rowGap = 440
+          seedSegments.forEach((seg, idx) => {
+            const partLabel = String(seg.title || `Part ${idx + 1}`)
+            if (idx < existingVideoNodes.length && idx < existingPromptNodes.length) {
+              const vNode = existingVideoNodes[idx]
+              const pNode = existingPromptNodes[idx]
+              const vData = (vNode.data || {}) as Record<string, unknown>
+              if (!vData.outputUrl) {
+                liveCommands.patchNodeData(pNode.id, {
+                  label: partLabel,
+                  text: String(seg.visualPrompt || seed.visualPrompt || ''),
+                  ...(syncedMentions.length ? { mentions: syncedMentions } : {}),
+                })
+                liveCommands.patchNodeData(vNode.id, {
+                  label: partLabel,
+                  modelId: String(seed.modelId || vData.modelId || 'seedance-2.5'),
+                  duration: String(seg.duration || seed.duration || '20s'),
+                  aspectRatio: String(seed.aspectRatio || vData.aspectRatio || '9:16'),
+                  resolution: String(seed.resolution || vData.resolution || '720p'),
+                  ...(seg.renderedVideoUrl ? { outputUrl: String(seg.renderedVideoUrl) } : {}),
+                })
+              }
+              return
+            }
+            const rowY = originY + idx * rowGap
+            const segPromptNode = makeNode('prompt', { x: originX + 510, y: rowY }, partLabel, sceneId, {
+              text: String(seg.visualPrompt || seed.visualPrompt || ''),
+              mentions: syncedMentions,
+              width: 420,
+              height: 340,
+            })
+            liveCommands.createNode(segPromptNode)
+            createdIds.push(segPromptNode.id)
+
+            const segVideoNode = makeNode('videoGen', { x: originX + 990, y: rowY }, partLabel, sceneId, {
+              modelId: String(seed.modelId || 'seedance-2.5'),
+              aspectRatio: String(seed.aspectRatio || '9:16'),
+              duration: String(seg.duration || seed.duration || '20s'),
+              resolution: String(seed.resolution || '720p'),
+              enableAudio: seed.enableAudio !== false,
+              ...(seg.renderedVideoUrl ? { outputUrl: String(seg.renderedVideoUrl) } : {}),
+            })
+            liveCommands.createNode(segVideoNode)
+            createdIds.push(segVideoNode.id)
+
+            liveCommands.connect({
+              source: segPromptNode.id,
+              sourceHandle: 'prompt-out',
+              target: segVideoNode.id,
+              targetHandle: 'prompt-in',
+            })
+          })
+        } else if (seedSegments.length > 1) {
+          // Attach newly rendered segment videos onto matching VideoNodes
+          seedSegments.forEach((seg, idx) => {
+            if (!seg.renderedVideoUrl || !existingVideoNodes[idx]) return
+            const vNode = existingVideoNodes[idx]
+            const vData = (vNode.data || {}) as Record<string, unknown>
+            if (!vData.outputUrl) {
+              liveCommands.patchNodeData(vNode.id, { outputUrl: String(seg.renderedVideoUrl) })
+            }
+          })
+        } else if (seedSegments.length <= 1 && existingVideoNodes.length === 1 && existingPromptNodes.length === 1) {
+          // Single-clip Step 1 -> Step 2 upgrade: wire newly arrived @Location / @Prop mentions into unrendered Row 0
+          const vNode = existingVideoNodes[0]
+          const pNode = existingPromptNodes[0]
+          const vData = (vNode.data || {}) as Record<string, unknown>
+          if (!vData.outputUrl && seed.visualPrompt) {
+            liveCommands.patchNodeData(pNode.id, {
+              text: String(seed.visualPrompt),
+              ...(syncedMentions.length ? { mentions: syncedMentions } : {}),
+            })
+            liveCommands.patchNodeData(vNode.id, {
+              modelId: String(seed.modelId || vData.modelId || 'seedance-2.5'),
+              duration: String(seed.duration || vData.duration || '8s'),
+              aspectRatio: String(seed.aspectRatio || vData.aspectRatio || '9:16'),
+              resolution: String(seed.resolution || vData.resolution || '720p'),
+              ...(seed.renderedVideoUrl ? { outputUrl: String(seed.renderedVideoUrl) } : {}),
+            })
+          } else if (seed.renderedVideoUrl && !vData.outputUrl) {
+            liveCommands.patchNodeData(vNode.id, { outputUrl: String(seed.renderedVideoUrl) })
+          }
+        } else if (seed.renderedVideoUrl && existingVideoNodes[0]) {
+          const vNode = existingVideoNodes[0]
+          const vData = (vNode.data || {}) as Record<string, unknown>
+          if (!vData.outputUrl) {
+            liveCommands.patchNodeData(vNode.id, { outputUrl: String(seed.renderedVideoUrl) })
+          }
+        }
+
+        if (createdIds.length > 0) {
+          toast.success(`Live synced from Chat (${createdIds.length} new Canvas items)`)
+          window.setTimeout(() => {
+            createdIds.forEach((nid) => liveUpdateNodeInternals(nid))
+            marketingSeedFnsRef.current.handleTidyLayout(true)
+          }, 160)
+        }
+      } catch (err) {
+        console.error('[marketing-live-sync] failed:', err)
+      }
+    }
+
+    window.addEventListener('message', handleMarketingSync)
+    return () => {
+      active = false
+      window.removeEventListener('message', handleMarketingSync)
+    }
+  }, [allowDocumentMutation, projectId])
 
   // Scene handlers. Name = highest existing "Scene N" + 1 so deletes
   // don't reuse numbers (deleting Scene 3 then adding a new one gives
@@ -2092,6 +2532,7 @@ function CanvasInner({ projectId }: { projectId: string }) {
         <BottomBar
           page={scenes.findIndex(s => s.id === activeSceneId) + 1}
           onRecenter={handleRecenter}
+          onTidyLayout={!readOnly ? () => handleTidyLayout(false) : undefined}
           activeTool={activeTool}
           onSetTool={setActiveTool}
           showResolvedComments={showResolvedComments}

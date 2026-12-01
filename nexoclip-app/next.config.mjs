@@ -1,6 +1,9 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   output: 'standalone',
+  outputFileTracingIncludes: {
+    '/api/marketing/**/*': ['./src/services/marketing-skills/*.md'],
+  },
   // Existing JS API routes export test-factory helpers (create*Handler) used by the
   // unit test suite; Next.js 15's route type validator rejects non-HTTP exports once
   // tsconfig.json is present for TSX UI components.

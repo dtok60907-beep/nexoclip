@@ -242,7 +242,7 @@ export async function generateI2V(apiKey, params) {
 export async function generateMarketingStudioAd(_apiKey, params) {
     const result = await submitSaasGeneration({
         kind: 'video',
-        model: 'byteplus/seedance-2.5-unfiltered',
+        model: 'tencent/wand-vega-video-1.5-pro',
         params: {
             idempotencyKey: params.idempotencyKey || crypto.randomUUID(),
             parameters: {

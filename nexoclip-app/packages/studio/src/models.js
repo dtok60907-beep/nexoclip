@@ -3376,36 +3376,26 @@ export const OPENROUTER_IMAGE_MODEL_MAP = {
   'nano-banana-2': 'google/gemini-3.1-flash-image',
   'nano-banana-2-lite': 'google/gemini-3.1-flash-lite-image',
   'gpt-image-2': 'openai/gpt-image-2',
-  'flux-2-pro': 'black-forest-labs/flux.2-pro',
-  'flux-2-flex': 'black-forest-labs/flux.2-flex',
-  'flux-2-max': 'black-forest-labs/flux.2-max',
   'bytedance-seedream-v4.5': 'bytedance-seed/seedream-4.5',
   'seedream-4.5-unfiltered': 'ep-20260907150312-xx7gf',
   'seedream-5.0-lite-unfiltered': 'ep-20260907150433-zg8fr',
   'seedream-5.0': 'bytedance-seed/seedream-5-0-pro',
-  'qwen-image': 'qwen/qwen-image-3',
-  'grok-imagine-text-to-image': 'x-ai/grok-imagine-image-2.0',
-  'flux-2-pro-edit': 'black-forest-labs/flux.2-pro',
-  'flux-2-flex-edit': 'black-forest-labs/flux.2-flex',
   'gpt-image-2-edit': 'openai/gpt-image-2',
   'nano-banana-edit': 'google/gemini-2.5-flash-image',
   'nano-banana-pro-edit': 'google/gemini-3-pro-image',
   'nano-banana-2-edit': 'google/gemini-3.1-flash-image',
   'nano-banana-2-lite-edit': 'google/gemini-3.1-flash-lite-image',
-  'flux-redux': 'black-forest-labs/flux.2-pro',
-  'qwen-image-edit': 'qwen/qwen-image-3',
-  'qwen-image-edit-plus': 'qwen/qwen-image-3-pro',
   'bytedance-seedream-v4.5-edit': 'bytedance-seed/seedream-4.5',
   'seedream-4.5-unfiltered-edit': 'ep-20260907150312-xx7gf',
   'seedream-5.0-lite-unfiltered-edit': 'ep-20260907150433-zg8fr',
   'seedream-5.0-edit': 'bytedance-seed/seedream-5-0-pro',
 };
 
-// Only flagship, unambiguous 1:1 matches to OpenRouter's video catalog
-// (https://openrouter.ai/models?input_modalities=video) are mapped here — MuAPI's
-// tier/quality variants (e.g. seedance-2-vip-*-1080p) have no clear OpenRouter
-// equivalent and stay on MuAPI.
+// Direct-provider video model mappings (Tencent TokenHub, BytePlus, MuleRouter).
+// Kept under the legacy export name for UI/consumer compatibility.
 export const OPENROUTER_VIDEO_MODEL_MAP = {
+  'kling-video-v4': 'tencent/kling-video-v4',
+  'wand-vega-video-1.5-pro': 'tencent/wand-vega-video-1.5-pro',
   'w3.0-video': 'w3.0-video',
   'w3.0-video-pro': 'w3.0-video-pro',
   'w3.0-video-prime': 'w3.0-video-prime',
@@ -3414,74 +3404,23 @@ export const OPENROUTER_VIDEO_MODEL_MAP = {
   'berry-1.0-pro': 'berry-1.0-pro',
   'berry-1.0-turbo': 'berry-1.0-turbo',
   'berry-1.0-turbo-pro': 'berry-1.0-turbo-pro',
-  'seedance-v2.0-t2v': 'bytedance/seedance-2.0',
-  'seedance-v2.0-i2v': 'bytedance/seedance-2.0',
-  'veo3.1-text-to-video': 'google/veo-3.1',
-  'veo3.1-image-to-video': 'google/veo-3.1',
-  'veo3.1-fast-text-to-video': 'google/veo-3.1-fast',
-  'veo3.1-fast-image-to-video': 'google/veo-3.1-fast',
-  'veo3.1-lite-text-to-video': 'google/veo-3.1-lite',
-  'veo3.1-lite-image-to-video': 'google/veo-3.1-lite',
-  'kling-v3.0-pro-text-to-video': 'kwaivgi/kling-v3.0-pro',
-  'kling-v3.0-pro-image-to-video': 'kwaivgi/kling-v3.0-pro',
-  'kling-v3.0-standard-text-to-video': 'kwaivgi/kling-v3.0-std',
-  'kling-v3.0-standard-image-to-video': 'kwaivgi/kling-v3.0-std',
-  'minimax-hailuo-2.3-pro-t2v': 'minimax/hailuo-2.3',
-  'minimax-hailuo-2.3-pro-i2v': 'minimax/hailuo-2.3',
-  'minimax-hailuo-2.3-standard-t2v': 'minimax/hailuo-2.3',
-  'minimax-hailuo-2.3-standard-i2v': 'minimax/hailuo-2.3',
-  // Sora 2 Pro is not listed: OpenRouter rejects it and there is no direct OpenAI key.
-  'seedance-2-mini-image-to-video': 'bytedance/seedance-2.0-mini',
-  'kling-o1-text-to-video': 'kwaivgi/kling-video-o1',
-  'kling-o1-image-to-video': 'kwaivgi/kling-video-o1',
-  'kling-o1-reference-to-video': 'kwaivgi/kling-video-o1',
-  'kling-o1-standard-image-to-video': 'kwaivgi/kling-video-o1',
-  'kling-o1-standard-reference-to-video': 'kwaivgi/kling-video-o1',
-  'grok-imagine-text-to-video': 'x-ai/grok-imagine-video',
-  'grok-imagine-image-to-video': 'x-ai/grok-imagine-video',
-  'grok-imagine-video-1-5-preview': 'x-ai/grok-imagine-video-1.5',
-  'happy-horse-1-text-to-video-1080p': 'alibaba/happyhorse-1.0',
-  'happy-horse-1-text-to-video-720p': 'alibaba/happyhorse-1.0',
-  'happy-horse-1-image-to-video-1080p': 'alibaba/happyhorse-1.0',
-  'happy-horse-1-image-to-video-720p': 'alibaba/happyhorse-1.0',
-  'happy-horse-1-reference-to-video-1080p': 'alibaba/happyhorse-1.0',
-  'happy-horse-1-reference-to-video-720p': 'alibaba/happyhorse-1.0',
-  'happy-horse-1.1-text-to-video-1080p': 'alibaba/happyhorse-1.1',
-  'happy-horse-1.1-text-to-video-720p': 'alibaba/happyhorse-1.1',
-  'happy-horse-1.1-image-to-video-1080p': 'alibaba/happyhorse-1.1',
-  'happy-horse-1.1-image-to-video-720p': 'alibaba/happyhorse-1.1',
-  'happy-horse-1.1-reference-to-video-1080p': 'alibaba/happyhorse-1.1',
-  'happy-horse-1.1-reference-to-video-720p': 'alibaba/happyhorse-1.1',
   'wan2.6-text-to-video': 'alibaba/wan-2.6',
   'wan2.6-image-to-video': 'alibaba/wan-2.6',
-  'seedance-2.5-unfiltered-text-to-video': 'ep-20260904190604-p8pjl',
-  'seedance-2.5-unfiltered-text-to-video-480p': 'ep-20260904190604-p8pjl',
-  'seedance-2.5-unfiltered-image-to-video': 'ep-20260904190604-p8pjl',
-  'seedance-2.5-unfiltered-image-to-video-480p': 'ep-20260904190604-p8pjl',
-  'seedance-2.5-unfiltered-first-last-frame': 'ep-20260904190604-p8pjl',
-  'seedance-2.5-unfiltered-first-last-frame-480p': 'ep-20260904190604-p8pjl',
-  'seedance-2.5-unfiltered-omni-reference': 'ep-20260904190604-p8pjl',
-  'seedance-2.5-unfiltered-omni-reference-480p': 'ep-20260904190604-p8pjl',
-  'seedance-2.5-text-to-video': 'bytedance/seedance-2.5',
-  'seedance-2.5-text-to-video-480p': 'bytedance/seedance-2.5',
-  'seedance-2.5-image-to-video': 'bytedance/seedance-2.5',
-  'seedance-2.5-image-to-video-480p': 'bytedance/seedance-2.5',
-  'seedance-2.5-first-last-frame': 'bytedance/seedance-2.5',
-  'seedance-2.5-first-last-frame-480p': 'bytedance/seedance-2.5',
-  'seedance-2.5-omni-reference': 'bytedance/seedance-2.5',
-  'seedance-2.5-omni-reference-480p': 'bytedance/seedance-2.5',
-  'seedance-2-text-to-video-fast': 'bytedance/seedance-2.0-fast',
-  'seedance-2-image-to-video-fast': 'bytedance/seedance-2.0-fast',
+  'seedance-2.5-text-to-video': 'tencent/wand-vega-video-1.5-pro',
+  'seedance-2.5-text-to-video-480p': 'tencent/wand-vega-video-1.5-pro',
+  'seedance-2.5-image-to-video': 'tencent/wand-vega-video-1.5-pro',
+  'seedance-2.5-image-to-video-480p': 'tencent/wand-vega-video-1.5-pro',
+  'seedance-2.5-first-last-frame': 'tencent/wand-vega-video-1.5-pro',
+  'seedance-2.5-first-last-frame-480p': 'tencent/wand-vega-video-1.5-pro',
+  'seedance-2.5-omni-reference': 'tencent/wand-vega-video-1.5-pro',
+  'seedance-2.5-omni-reference-480p': 'tencent/wand-vega-video-1.5-pro',
 };
 
-// Models whose images_list means "reference images" (2-9 photos the model composites
-// together, referenced in the prompt as @image1..@imageN), not "first frame + last
-// frame". Sending these through generateVideoOpenRouter's default frame_images path
-// (which tags image #2 as frame_type: 'last_frame') misinterprets a second reference
-// photo as "the video must end looking like this" — confirmed live against OpenRouter:
-// these models instead accept an input_references list of plain image_url entries,
-// same shape as the image/video reference contract used elsewhere in this app.
+// Models whose images_list means "reference images" (multi-photo compositing),
+// not "first frame + last frame".
 export const OPENROUTER_MULTI_REFERENCE_MODELS = new Set([
+  'kling-video-v4',
+  'wand-vega-video-1.5-pro',
   'w3.0-video',
   'w3.0-video-pro',
   'w3.0-video-prime',
@@ -3490,31 +3429,16 @@ export const OPENROUTER_MULTI_REFERENCE_MODELS = new Set([
   'berry-1.0-pro',
   'berry-1.0-turbo',
   'berry-1.0-turbo-pro',
-  'seedance-v2.0-i2v',
   'seedance-2-image-to-video-fast',
   'seedance-2-mini-image-to-video',
-  'kling-o1-reference-to-video',
-  'kling-o1-standard-reference-to-video',
-  'happy-horse-1-reference-to-video-1080p',
-  'happy-horse-1-reference-to-video-720p',
-  'happy-horse-1.1-reference-to-video-1080p',
-  'happy-horse-1.1-reference-to-video-720p',
   'seedance-2.5-omni-reference',
   'seedance-2.5-omni-reference-480p',
   'seedance-2.5-unfiltered-omni-reference',
   'seedance-2.5-unfiltered-omni-reference-480p',
-  // Sora's `input_reference` is a single character/scene reference, not a first-frame
-  // anchor — same misinterpretation risk as above.
-  'openai-sora-2-pro-image-to-video',
 ]);
 
-// Video-to-video: only models confirmed live against OpenRouter's video-input
-// contract (input_references entries of type 'video_url') are mapped. MuAPI's
-// single-purpose tools (watermark remover, face swap, upscaler, etc.) are not
-// generative video models under the hood and stay on MuAPI even where the name
-// suggests a matching vendor.
+// Direct-provider video-to-video mappings (MuleRouter Alibaba Wan 2.7 / Wan 3.0 / Berry).
 export const OPENROUTER_V2V_MODEL_MAP = {
-  'runway-aleph-v2v': 'runway/aleph-2',
   'wan2.7-video-extend': 'alibaba/wan-2.7',
   'wan2.7-video-edit': 'alibaba/wan-2.7',
 };
@@ -3535,6 +3459,35 @@ export const getAspectRatiosForModel = (modelId) => {
 // ==========================================
 // Text-to-Video Models
 // ==========================================
+const TENCENT_VIDEO_MODELS = [
+  {
+    id: 'kling-video-v4',
+    name: 'Kling 4.0',
+    provider: 'tencent',
+    provider_name: 'Tencent · Kling',
+    endpoint: 'tencent/kling-video-v4',
+    inputs: {
+      prompt: { type: 'string', title: 'Prompt', name: 'prompt' },
+      aspect_ratio: { enum: ['9:16', '16:9', '1:1', '21:9'], type: 'string', title: 'Aspect Ratio', name: 'aspect_ratio', default: '9:16' },
+      resolution: { enum: ['720p', '1080p'], type: 'string', title: 'Resolution', name: 'resolution', default: '1080p' },
+      duration: { enum: Array.from({ length: 28 }, (_, i) => i + 3), type: 'integer', title: 'Duration', name: 'duration', default: 5 },
+    },
+  },
+  {
+    id: 'wand-vega-video-1.5-pro',
+    name: 'Wand Vega 1.5 Pro',
+    provider: 'tencent',
+    provider_name: 'Tencent · Wand Vega',
+    endpoint: 'tencent/wand-vega-video-1.5-pro',
+    inputs: {
+      prompt: { type: 'string', title: 'Prompt', name: 'prompt' },
+      aspect_ratio: { enum: ['9:16', '16:9', '1:1', '4:3', '3:4', '21:9'], type: 'string', title: 'Aspect Ratio', name: 'aspect_ratio', default: '9:16' },
+      resolution: { enum: ['720p', '1080p'], type: 'string', title: 'Resolution', name: 'resolution', default: '1080p' },
+      duration: { enum: Array.from({ length: 27 }, (_, i) => i + 4), type: 'integer', title: 'Duration', name: 'duration', default: 5 },
+    },
+  },
+];
+
 const MULEROUTER_VIDEO_MODELS = [
   ...['w3.0-video', 'w3.0-video-pro', 'w3.0-video-prime', 'w3.0-video-prime-pro', 'berry-1.0', 'berry-1.0-pro', 'berry-1.0-turbo', 'berry-1.0-turbo-pro'].map((id) => ({
     id, name: id.startsWith('w3.0') ? `Wan 3.0${id.includes('prime') ? ' Prime' : ''}${id.includes('pro') ? ' Pro' : ''}` : id.replace(/(^|-)([a-z])/g, (_, p, c) => `${p}${c.toUpperCase()}`), provider: id.startsWith('w3.0') ? 'alibaba' : 'berry', provider_name: id.startsWith('w3.0') ? 'Alibaba · Wan' : 'Berry', endpoint: id,
@@ -8025,6 +7978,7 @@ export const t2vModels = [
     "provider": "minimax",
     "provider_name": "Minimax"
   },
+  ...TENCENT_VIDEO_MODELS,
   ...MULEROUTER_VIDEO_MODELS
 ];
 
@@ -11382,6 +11336,14 @@ export const i2iModels = [
 
 // Auto-generated from schema_data.json — Image to Video models
 export const i2vModels = [
+  ...TENCENT_VIDEO_MODELS.flatMap(model => {
+    const frameId = `${model.id}-frame`;
+    OPENROUTER_VIDEO_MODEL_MAP[frameId] = model.endpoint;
+    return [
+      { ...model, name: `${model.name} · Omni`, imageField: 'images_list', maxImages: 10, inputs: { ...model.inputs, images_list: { type: 'array', maxItems: 10 } } },
+      { ...model, id: frameId, name: `${model.name} · First / Last Frame`, imageField: 'image_url', lastImageField: 'last_image', maxImages: 1, inputs: { ...model.inputs, image_url: { type: 'string' }, last_image: { type: 'string' } } },
+    ];
+  }),
   ...MULEROUTER_VIDEO_MODELS.filter(model => model.id.startsWith('w3.0') || model.id.startsWith('berry-')).flatMap(model => {
     const frameId = `${model.id}-frame`;
     OPENROUTER_VIDEO_MODEL_MAP[frameId] = model.id;
@@ -19824,8 +19786,6 @@ export const getDurationsForI2VModel = (modelId) => {
 // a "quality" the provider ignores). Without one Seedance rendered its own default while credits were held at
 // the 1080p rate, and the "480p" variants were not 480p. The Studio offers these and always sends one.
 const SEEDANCE_RESOLUTIONS = {
-  'seedance-v2.0-t2v': ['480p', '720p', '1080p'],
-  'seedance-v2.0-i2v': ['480p', '720p', '1080p'],
   'seedance-2-text-to-video-fast': ['480p', '720p'],
   'seedance-2-image-to-video-fast': ['480p', '720p'],
   'seedance-2.5-first-last-frame': ['480p', '720p', '1080p'],

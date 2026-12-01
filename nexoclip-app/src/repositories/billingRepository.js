@@ -12,6 +12,18 @@ export async function findWorkspaceSubscription(pool, workspaceId) {
   return result.rows[0] || null;
 }
 
+export async function hasProviderPayment(pool, providerKey, eventId) {
+  const result = await pool.query(
+    `SELECT EXISTS (
+       SELECT 1 FROM subscription_orders WHERE provider_key = $1 AND provider_txn_id = $2
+       UNION ALL
+       SELECT 1 FROM credit_topups WHERE provider_key = $1 AND provider_txn_id = $2
+     ) AS found`,
+    [providerKey, eventId],
+  );
+  return result.rows[0]?.found === true;
+}
+
 export async function upsertWorkspaceSubscription(client, { workspaceId, billingPlanId, status = 'active', providerKey = null, providerSubscriptionId = null, currentPeriodStart = null, currentPeriodEnd = null, cancelAtPeriodEnd = false, metadata = {} }) {
   const result = await client.query(
     `INSERT INTO workspace_subscriptions

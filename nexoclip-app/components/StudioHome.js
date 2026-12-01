@@ -29,7 +29,7 @@ const HOME_TABS = [
     placeholder: 'Describe your marketing objective — research competitor ads, plan a 7-day launch campaign, or craft UGC hooks...',
     defaultCategory: 'all',
     categories: UGC_SHOWCASE_CATEGORIES,
-    interleaveCategories: ['ugc-commercial', 'cinematic-ads', 'affiliate-ugc', 'ads-fnb'],
+    interleaveCategories: ['ugc-commercial', 'affiliate-ugc', 'ads-fnb', 'social-ads', 'cinematic-ads', 'promo-brand'],
     typingPrompts: [
       'Riset iklan kompetitor dan tren TikTok skincare di Indonesia, lalu buatkan campaign 7 hari...',
       'Create a 7-day TikTok & Instagram product launch campaign with 3-second hooks and UGC scripts...',
@@ -44,9 +44,9 @@ const HOME_TABS = [
     targetTab: 'canvas',
     heading: 'Build visual filmmaking workflows on an infinite node canvas.',
     placeholder: 'Start a multi-step node workflow or open Canvas AI Filmmaking...',
-    defaultCategory: 'experimental-vfx',
+    defaultCategory: 'all',
     categories: FILMMAKING_SHOWCASE_CATEGORIES,
-    interleaveCategories: ['experimental-vfx', 'micro-drama-movie', '3d-animation', 'cinematic-ads'],
+    interleaveCategories: ['micro-drama', 'film-stories', 'animation-illustration', 'anime', 'music-videos', 'explainer'],
     typingPrompts: [
       'Chain a character sheet, environment keyframe, and 3 camera-angle video nodes on Canvas...',
       'Build a reusable multi-shot product ad workflow from one packshot image...',
@@ -62,7 +62,7 @@ const HOME_TABS = [
     placeholder: 'Describe your virtual creator look, outfit, studio backdrop, and vibe...',
     defaultCategory: 'ugc-commercial',
     categories: UGC_SHOWCASE_CATEGORIES,
-    interleaveCategories: ['ugc-commercial', 'affiliate-ugc', 'cinematic-ads'],
+    interleaveCategories: ['ugc-commercial', 'affiliate-ugc', 'social-ads', 'micro-drama'],
     typingPrompts: [
       'Friendly Indonesian female beauty creator in a bright sunlit bedroom holding a skincare bottle...',
       'Energetic tech reviewer in a modern minimalist desk setup with soft key lighting...',

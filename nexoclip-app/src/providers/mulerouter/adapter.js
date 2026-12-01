@@ -3,6 +3,11 @@ const DEFAULT_VENDOR = 'carrothub';
 const DEFAULT_REQUEST_TIMEOUT_MS = 60_000;
 const MODEL_VENDORS = Object.freeze({
   'qwen-image-edit-spicy': 'carrothub',
+  'gpt-image-2': 'openai',
+  'nano-banana': 'google',
+  'nano-banana-pro': 'google',
+  'nano-banana-2': 'google',
+  'nano-banana-2-lite': 'google',
   'wan-2.5': 'alibaba',
   'wan-2.6': 'alibaba',
   'wan-2.7': 'alibaba',
@@ -12,10 +17,19 @@ const MODEL_VENDORS = Object.freeze({
   'w3.0-video-prime-pro': 'alibaba',
 });
 
+const MODEL_ACTIONS = Object.freeze({
+  'gpt-image-2': 'edit',
+  'nano-banana': 'edit',
+  'nano-banana-pro': 'edit',
+  'nano-banana-2': 'edit',
+  'nano-banana-2-lite': 'edit',
+});
+
 export const MULEROUTER_MODELS = Object.freeze([
   'w3.0-video', 'w3.0-video-pro', 'w3.0-video-prime', 'w3.0-video-prime-pro',
   'berry-1.0', 'berry-1.0-pro', 'berry-1.0-turbo', 'berry-1.0-turbo-pro',
   'z-image-spicy-pro', 'qwen-image-edit-spicy',
+  'gpt-image-2', 'nano-banana', 'nano-banana-pro', 'nano-banana-2', 'nano-banana-2-lite',
 ]);
 
 const TERMINAL = new Set(['completed', 'succeeded', 'success', 'failed', 'cancelled', 'canceled', 'expired', 'error']);
@@ -61,16 +75,51 @@ function routeFor(model, vendor) {
   const raw = String(model || '').trim();
   if (!raw) throw new TypeError('model is required');
   const slash = raw.indexOf('/');
-  if (raw.startsWith('mulerouter/') && slash > 0) return { vendor: raw.slice(slash + 1).split('/')[0], model: raw.slice(raw.indexOf('/', slash + 1) + 1) || raw.slice(slash + 1) };
-  return { vendor: MODEL_VENDORS[raw] || vendor || DEFAULT_VENDOR, model: raw };
+  if (raw.startsWith('mulerouter/') && slash > 0) {
+    const rest = raw.slice(slash + 1);
+    const secondSlash = rest.indexOf('/');
+    const parsedVendor = secondSlash > 0 ? rest.slice(0, secondSlash) : (MODEL_VENDORS[rest] || vendor || DEFAULT_VENDOR);
+    const parsedModel = secondSlash > 0 ? rest.slice(secondSlash + 1) : rest;
+    return { vendor: parsedVendor, model: parsedModel, action: MODEL_ACTIONS[parsedModel] || 'generation' };
+  }
+  return { vendor: MODEL_VENDORS[raw] || vendor || DEFAULT_VENDOR, model: raw, action: MODEL_ACTIONS[raw] || 'generation' };
 }
 
-function requestBody(params) {
+function gptImageSizeFor(aspectRatio) {
+  if (!aspectRatio || aspectRatio === 'auto') return 'auto';
+  if (aspectRatio === '1:1') return '1024x1024';
+  if (aspectRatio === '16:9' || aspectRatio === '4:3' || aspectRatio === '3:2') return '1536x1024';
+  if (aspectRatio === '9:16' || aspectRatio === '3:4' || aspectRatio === '2:3') return '1024x1536';
+  return 'auto';
+}
+
+function requestBody(params, route) {
   if (params.frameImages?.length && (params.referenceImages?.length || params.referenceVideos?.length || params.referenceAudios?.length)) {
     throw Object.assign(new Error('Keyframes cannot be combined with reference media'), { code: 'INVALID_REFERENCE_COMBINATION', status: 400 });
   }
+  const modelName = route?.model || params.model;
+  if (modelName === 'gpt-image-2') {
+    return {
+      n: 1,
+      size: gptImageSizeFor(params.aspectRatio),
+      format: 'png',
+      prompt: params.prompt,
+      ...(params.quality ? { quality: params.quality } : {}),
+      ...(params.referenceImages?.length ? { images: params.referenceImages } : {}),
+      ...(params.muleRouterPayload || {}),
+    };
+  }
+  if (String(modelName || '').startsWith('nano-banana')) {
+    return {
+      prompt: params.prompt,
+      ...(params.resolution ? { resolution: String(params.resolution).toUpperCase() } : {}),
+      ...(params.aspectRatio && params.aspectRatio !== 'auto' ? { aspect_ratio: params.aspectRatio } : {}),
+      ...(params.referenceImages?.length ? { images: params.referenceImages } : {}),
+      ...(params.muleRouterPayload || {}),
+    };
+  }
   const body = { prompt: params.prompt };
-  const isQwenImageEditSpicy = params.model === 'qwen-image-edit-spicy';
+  const isQwenImageEditSpicy = modelName === 'qwen-image-edit-spicy';
   if (params.duration !== undefined) body.duration = Number(params.duration);
   if (params.resolution) body.resolution = params.resolution;
   if (params.aspectRatio && !isQwenImageEditSpicy) body.ratio = params.aspectRatio;
@@ -103,7 +152,7 @@ export function createMuleRouterAdapter({ baseUrl = DEFAULT_BASE_URL, apiKey, ve
   const headers = { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' };
   const endpoint = (model, id = '') => {
     const route = routeFor(model, vendor);
-    return `${root}/vendors/${encodeURIComponent(route.vendor)}/v1/${encodeURIComponent(route.model)}/generation${id ? `/${encodeURIComponent(id)}` : ''}`;
+    return `${root}/vendors/${encodeURIComponent(route.vendor)}/v1/${encodeURIComponent(route.model)}/${route.action}${id ? `/${encodeURIComponent(id)}` : ''}`;
   };
   async function json(url, options) {
     let response;
@@ -120,12 +169,18 @@ export function createMuleRouterAdapter({ baseUrl = DEFAULT_BASE_URL, apiKey, ve
   }
   async function submit(params = {}) {
     if (!params.prompt || typeof params.prompt !== 'string') throw new TypeError('prompt is required');
-    const payload = await json(endpoint(params.model), { method: 'POST', headers, body: JSON.stringify(requestBody(params)) });
-    const id = value(payload, 'id', 'task_id', 'taskId', 'task_info.id', 'data.id', 'data.task_id', 'data.task_info.id');
-    if (!id) throw Object.assign(new Error('MuleRouter returned no task id'), { code: 'MULEROUTER_INVALID_RESPONSE' });
     const route = routeFor(params.model, vendor);
+    const payload = await json(endpoint(params.model), { method: 'POST', headers, body: JSON.stringify(requestBody(params, route)) });
+    const normalized = normalizeStatus(payload);
+    const id = value(payload, 'id', 'task_id', 'taskId', 'task_info.id', 'data.id', 'data.task_id', 'data.task_info.id');
+    if (!id) {
+      if (normalized.outputs?.length) {
+        return { provider: 'mulerouter', providerRequestId: null, id: null, status: 'completed', outputs: normalized.outputs, usage: payload.usage || {} };
+      }
+      throw Object.assign(new Error('MuleRouter returned no task id'), { code: 'MULEROUTER_INVALID_RESPONSE' });
+    }
     const requestId = `mulerouter:${route.vendor}:${route.model}:${id}`;
-    return { provider: 'mulerouter', providerRequestId: requestId, id: requestId, status: normalizeStatus(payload).status, usage: payload.usage || {} };
+    return { provider: 'mulerouter', providerRequestId: requestId, id: requestId, status: normalized.status, ...(normalized.outputs?.length ? { outputs: normalized.outputs } : {}), usage: payload.usage || {} };
   }
   async function poll(jobId, model = '') {
     if (!jobId || typeof jobId !== 'string') throw new TypeError('jobId is required');
@@ -154,6 +209,9 @@ export function createMuleRouterAdapter({ baseUrl = DEFAULT_BASE_URL, apiKey, ve
   }
   async function generate(params = {}) {
     const submitted = await submit(params);
+    if (submitted.status === 'completed' && submitted.outputs?.length) {
+      return { ...submitted, status: 'succeeded', outputs: submitted.outputs, usage: submitted.usage || {} };
+    }
     for (let attempt = 0; attempt < maxPolls; attempt += 1) {
       const status = await poll(submitted.providerRequestId, params.model);
       if (status.status === 'completed') {

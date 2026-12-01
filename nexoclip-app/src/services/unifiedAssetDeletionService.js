@@ -19,6 +19,7 @@ export async function deleteTrustedWorkspaceAsset({
   pool,
   storage,
   bytePlusClient,
+  tencentVideoClient,
   cleanupCanvasReferences,
   configuredProjectName,
 }) {
@@ -26,14 +27,18 @@ export async function deleteTrustedWorkspaceAsset({
   const snapshotClient = await pool.connect();
   let asset;
   let providerLinks = [];
+  let tencentMaterials = [];
   try {
     await snapshotClient.query('BEGIN');
     const result = await snapshotClient.query(
       `SELECT a.id, a.workspace_id, a.storage_key,
-              bal.provider_asset_id, bal.project_name, bal.attempt_id
+              bal.provider_asset_id, bal.project_name, bal.attempt_id,
+              tvm.provider_asset_id AS tencent_provider_asset_id
        FROM assets a
        LEFT JOIN byteplus_asset_links bal
          ON bal.workspace_id = a.workspace_id AND bal.local_asset_id = a.id
+       LEFT JOIN tencent_vega_materials tvm
+         ON tvm.workspace_id = a.workspace_id AND tvm.local_asset_id = a.id
        WHERE a.workspace_id = $1 AND a.id = $2
        FOR UPDATE OF a`,
       [workspaceId, localAssetId],
@@ -46,6 +51,7 @@ export async function deleteTrustedWorkspaceAsset({
         projectName: row.project_name,
         attemptId: row.attempt_id,
       }));
+    tencentMaterials = [...new Set(result.rows.map(row => row.tencent_provider_asset_id).filter(Boolean))];
     await snapshotClient.query('COMMIT');
   } catch (error) {
     await snapshotClient.query('ROLLBACK');
@@ -77,12 +83,15 @@ export async function deleteTrustedWorkspaceAsset({
       }
     }
   }
+  if (tencentMaterials.length && !tencentVideoClient) {
+    throw failure('Tencent material cleanup is not configured.', { code: 'TENCENT_MATERIAL_DELETE_UNAVAILABLE', status: 503, retryable: true });
+  }
 
   // From here on the BytePlus copies are gone. If a later step fails the local
   // asset survives, so its trust records must stop claiming "active" — otherwise
   // generation sends the photo raw and BytePlus rejects it as a real person.
   const markProviderCopiesMissing = async () => {
-    if (!providerLinks.length) return;
+    if (!providerLinks.length && !tencentMaterials.length) return;
     let client;
     try {
       client = await pool.connect();
@@ -92,6 +101,14 @@ export async function deleteTrustedWorkspaceAsset({
          WHERE workspace_id = $1 AND local_asset_id = $2 AND provider_asset_id IS NOT NULL`,
         [workspaceId, localAssetId, JSON.stringify({ code: 'BYTEPLUS_ASSET_NOT_FOUND' })],
       );
+      if (tencentMaterials.length) {
+        await client.query(
+          `UPDATE tencent_vega_materials
+           SET status = 'failed', error = $3::jsonb, updated_at = now()
+           WHERE workspace_id = $1 AND local_asset_id = $2`,
+          [workspaceId, localAssetId, JSON.stringify({ code: 'TENCENT_MATERIAL_NOT_FOUND' })],
+        );
+      }
     } catch (error) {
       console.error('[asset-delete] could not mark trust as missing', localAssetId, error?.message);
     } finally {
@@ -110,6 +127,16 @@ export async function deleteTrustedWorkspaceAsset({
     throw failure('Canvas reference cleanup is incomplete.', {
       code: 'CANVAS_REFERENCE_CLEANUP_INCOMPLETE', status: 503, retryable: true,
     });
+  }
+
+  for (const providerAssetId of tencentMaterials) {
+    try {
+      await tencentVideoClient.deleteMaterial(providerAssetId);
+    } catch (error) {
+      if (Number(error?.status) === 404) continue;
+      console.error('[asset-delete] Tencent material delete failed', JSON.stringify({ localAssetId, status: error?.status, code: error?.code }));
+      throw failure('Tencent material deletion can be retried.', { code: 'TENCENT_MATERIAL_DELETE_RETRYABLE', status: 503, retryable: true });
+    }
   }
 
   try {
@@ -136,6 +163,13 @@ export async function deleteTrustedWorkspaceAsset({
       if (deletedLinks.rowCount !== providerLinks.length) {
         throw failure('Asset Trust changed during deletion.', { code: 'ASSET_TRUST_CHANGED', status: 409, retryable: true });
       }
+    }
+    if (tencentMaterials.length > 0) {
+      const deletedMaterials = await finalClient.query(
+        'DELETE FROM tencent_vega_materials WHERE workspace_id = $1 AND local_asset_id = $2',
+        [workspaceId, localAssetId],
+      );
+      if (deletedMaterials.rowCount !== 1) throw failure('Tencent material changed during deletion.', { code: 'TENCENT_MATERIAL_CHANGED', status: 409, retryable: true });
     }
     await finalClient.query('DELETE FROM generation_outputs WHERE workspace_id = $1 AND asset_id = $2', [workspaceId, localAssetId]);
     const deleted = await finalClient.query(

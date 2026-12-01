@@ -2523,6 +2523,14 @@ export default function BrandKitContent({ onOpenDirector, onNavigate, onBack }) 
                             ariaLabel={`Avatar description ${idx + 1}`}
                             className="bs-product-desc-input"
                           />
+                          {avatar.referenceSheet?.imageUrl ? (
+                            <a href={avatar.referenceSheet.imageUrl} target="_blank" rel="noopener noreferrer" className="mt-1 inline-flex items-center gap-2 text-[11px] text-zinc-600">
+                              <img src={avatar.referenceSheet.imageUrl} alt={`${avatar.name} reference sheet`} className="h-8 w-12 rounded border border-zinc-200 object-cover" />
+                              <span>Character reference sheet · Reusable in Marketing</span>
+                            </a>
+                          ) : (
+                            <span className="mt-1 text-[11px] text-zinc-400">Reference sheet dibuat saat avatar dipakai di Marketing.</span>
+                          )}
                         </div>
                         <button
                           type="button"

@@ -49,7 +49,7 @@ export async function GET(request) {
       capabilities: {
         scrapeAtlasReady: research.isConfigured(),
         videoWatcherReady: Boolean(process.env.BYTEPLUS_API_KEY && process.env.BYTEPLUS_BASE_URL),
-        llmReady: Boolean(process.env.BYTEPLUS_API_KEY || process.env.OPENROUTER_API_KEY),
+        llmReady: Boolean(process.env.BYTEPLUS_API_KEY || process.env.TOKENHUB_API_KEY || process.env.TENCENT_TOKENHUB_API_KEY),
       },
       threads,
       campaigns,

@@ -28,6 +28,17 @@ const SEEDREAM_5_PRO_2K_SIZES = {
   '16:9': '2752x1536',
 };
 
+const TENCENT_SEEDREAM_SIZES = {
+  '1:1': '2048x2048',
+  '9:16': '1440x2560',
+  '16:9': '2560x1440',
+  '4:5': '1728x2176',
+  '3:4': '1728x2304',
+  '4:3': '2304x1728',
+  '2:3': '1664x2496',
+  '3:2': '2496x1664',
+};
+
 function openAIImageSize(aspectRatio, fallback) {
   return OPENAI_IMAGE_SIZES[aspectRatio] || fallback;
 }
@@ -47,7 +58,12 @@ function normalizeImagePayload(payload) {
 }
 
 function transientError(provider, error, detail) {
-  const suffix = detail ? `: ${detail}` : '';
+  const fallbackDetail = !detail && error && typeof error.message === 'string' && error.message.trim()
+    ? error.message.trim().slice(0, 240)
+    : !detail && error?.status
+      ? `HTTP ${error.status}`
+      : '';
+  const suffix = detail ? `: ${detail}` : fallbackDetail ? `: ${fallbackDetail}` : '';
   return Object.assign(new Error(`${provider} image request failed${suffix}`), { provider, status: error?.status || 503, code: `${provider.toUpperCase()}_IMAGE_FAILED` });
 }
 
@@ -65,9 +81,15 @@ function responseRequestId(payload, response) {
 
 async function readErrorDetail(response) {
   try {
-    const body = await response.json();
-    return body?.error?.message || body?.message || null;
-  } catch { return null; }
+    const raw = await response.text();
+    if (!raw) return response?.status ? `HTTP ${response.status}` : null;
+    try {
+      const body = JSON.parse(raw);
+      return body?.error?.message || body?.message || raw.slice(0, 240);
+    } catch {
+      return raw.slice(0, 240);
+    }
+  } catch { return response?.status ? `HTTP ${response.status}` : null; }
 }
 
 async function fetchAsBlob(url, fetchImpl) {
@@ -175,6 +197,53 @@ export function createBytePlusImageAdapter({ apiKey, baseUrl, fetch: fetchImpl =
     if (!outputs.length) throw Object.assign(new Error('BytePlus returned no images'), { code: 'BYTEPLUS_INVALID_RESPONSE', status: 502, providerRequestId, usage });
     return { provider: 'byteplus', status: 'succeeded', providerRequestId, outputs, usage };
   } };
+}
+
+export function createTencentImageAdapter({
+  apiKey,
+  baseUrl = 'https://tokenhub-intl.tencentcloudmaas.com/v1',
+  fetch: fetchImpl = globalThis.fetch,
+} = {}) {
+  if (!apiKey) throw new TypeError('apiKey is required');
+  const root = String(baseUrl || 'https://tokenhub-intl.tencentcloudmaas.com/v1').replace(/\/+$/, '');
+  return {
+    async generate({ model = 'ep-u7ss2xgp', prompt, aspectRatio, size: explicitSize, referenceImages }) {
+      const size = explicitSize || TENCENT_SEEDREAM_SIZES[aspectRatio] || '1440x2560';
+      let response;
+      try {
+        response = await fetchImpl(`${root}/wand/si-image/generation`, {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            model,
+            prompt,
+            size,
+            ...(referenceImages?.length ? { images: referenceImages } : {}),
+          }),
+        });
+      } catch (error) {
+        throw transientError('tencent', error);
+      }
+      if (!response.ok) {
+        throw Object.assign(transientError('tencent', response, await readErrorDetail(response)), {
+          providerRequestId: responseRequestId(null, response),
+        });
+      }
+      const payload = await response.json();
+      const outputs = normalizeImagePayload(payload);
+      const providerRequestId = payload?.request_id || responseRequestId(payload, response);
+      const usage = outputs.length ? { generated_images: outputs.length } : {};
+      if (!outputs.length) {
+        throw Object.assign(new Error('Tencent TokenHub returned no images'), {
+          code: 'TENCENT_INVALID_RESPONSE',
+          status: 502,
+          providerRequestId,
+          usage,
+        });
+      }
+      return { provider: 'tencent', status: 'succeeded', providerRequestId, outputs, usage };
+    },
+  };
 }
 
 async function fetchAsInlineData(url, fetchImpl) {

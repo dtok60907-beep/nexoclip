@@ -308,7 +308,7 @@ export default function MarketingStudio({
   // Mirrors what handleGenerate submits, priced exactly like the server reservation.
   const marketingCredits = useGenerationPrice({
     kind: "video",
-    model: "byteplus/seedance-2.5-unfiltered",
+    model: "tencent/wand-vega-video-1.5-pro",
     parameters: {
       resolution: params.res,
       duration: params.duration,

@@ -5,6 +5,7 @@ import { getDefaultWorkspace } from '../../../../src/services/workspaceService.j
 import { createStorage } from '../../../../src/services/assetService.js';
 import { getPool } from '../../../../src/db/pool.js';
 import { createBytePlusAssetsClient } from '../../../../src/providers/byteplusAssetsClient.js';
+import { createProviderRouter } from '../../../../src/providers/providerRouter.js';
 import { deleteTrustedWorkspaceAsset } from '../../../../src/services/unifiedAssetDeletionService.js';
 
 function errorResponse(error) {
@@ -36,8 +37,10 @@ export function spiteCleanupUrl(localAssetId, env = process.env) {
 
 function deleteWorkspaceAsset(workspaceId, localAssetId, cookie) {
   const provider = { deleteAsset: input => createBytePlusAssetsClient().deleteAsset(input) };
+  const tencent = createProviderRouter();
   return deleteTrustedWorkspaceAsset({
     workspaceId, localAssetId, pool: getPool(), storage: createStorage(), bytePlusClient: provider,
+    tencentVideoClient: { deleteMaterial: id => tencent.deleteVideoMaterial(id) },
     cleanupCanvasReferences: async () => {
       const url = spiteCleanupUrl(localAssetId);
       if (!url) {

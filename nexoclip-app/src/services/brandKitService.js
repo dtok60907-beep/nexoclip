@@ -110,6 +110,15 @@ function validateNamedEntries(entries, label) {
     if (typeof entry.voiceStyle === 'string' && entry.voiceStyle.trim()) extra.voiceStyle = entry.voiceStyle.trim().slice(0, 300);
     if (typeof entry.lighting === 'string' && entry.lighting.trim()) extra.lighting = entry.lighting.trim().slice(0, 300);
     if (typeof entry.setting === 'string' && entry.setting.trim()) extra.setting = entry.setting.trim().slice(0, 300);
+    if (entry.referenceSheet && typeof entry.referenceSheet === 'object' && !Array.isArray(entry.referenceSheet)) {
+      const referenceSheet = {};
+      for (const key of ['assetId', 'imageUrl', 'model', 'createdAt']) {
+        if (typeof entry.referenceSheet[key] === 'string' && entry.referenceSheet[key].trim()) {
+          referenceSheet[key] = entry.referenceSheet[key].trim().slice(0, key === 'imageUrl' ? 800 : 160);
+        }
+      }
+      if (referenceSheet.assetId || referenceSheet.imageUrl) extra.referenceSheet = referenceSheet;
+    }
     return { id, name, description, tag, ...extra };
   }).filter((item) => item.name || item.description);
 }

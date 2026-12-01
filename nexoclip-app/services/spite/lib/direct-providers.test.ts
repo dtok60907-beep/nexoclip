@@ -1,42 +1,19 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { getImageModels, getVideoModels } from './fal-models'
+import { getImageModels, getVideoModels, getModelById } from './fal-models'
 import { withBasePath } from './base-path'
 
-test('exposes only the requested direct model families', () => {
-  assert.ok(getImageModels().length > 0)
-  assert.ok(getImageModels().every((model) => ['google', 'openai', 'byteplus'].includes(model.provider)))
-  assert.deepEqual(getVideoModels().map((model) => model.name), [
-    'Wan 3.0 · Omni',
-    'Wan 3.0 · Frame',
-    'Wan 3.0 Pro · Omni',
-    'Wan 3.0 Pro · Frame',
-    'Wan 3.0 Prime · Omni',
-    'Wan 3.0 Prime · Frame',
-    'Wan 3.0 Prime Pro · Omni',
-    'Wan 3.0 Prime Pro · Frame',
-    'Berry 1.0 · Omni',
-    'Berry 1.0 · Frame',
-    'Berry 1.0 Pro · Omni',
-    'Berry 1.0 Pro · Frame',
-    'Berry 1.0 Turbo · Omni',
-    'Berry 1.0 Turbo · Frame',
-    'Berry 1.0 Turbo Pro · Omni',
-    'Berry 1.0 Turbo Pro · Frame',
-    'Seedance 2.0 · Omni',
-    'Seedance 2.0 · Frame',
-    'Seedance 2.0 Fast · Omni',
-    'Seedance 2.0 Fast · Frame',
-    'Seedance 2.0 Mini · Omni',
-    'Seedance 2.0 Mini · Frame',
-    'Seedance 2.0 Unfiltered · Omni',
-    'Seedance 2.0 Unfiltered · Frame',
-    'Seedance 2.5 · Omni',
-    'Seedance 2.5 · Frame',
-    'Seedance 2.5 Unfiltered · Omni',
-    'Seedance 2.5 Unfiltered · Frame',
+test('Canvas exposes only Seedance 2.5 on Tencent and Kling 4.0 on Tencent for video', () => {
+  assert.deepEqual(getVideoModels().map((model) => [model.id, model.name, model.provider, model.providerModel]), [
+    ['kling-video-v4', 'Kling 4.0', 'tencent', 'kling-video-v4'],
+    ['seedance-2.5', 'Seedance 2.5', 'tencent', 'wand-vega-video-1.5-pro'],
   ])
-  assert.ok(getVideoModels().every((model) => ['byteplus', 'mulerouter'].includes(model.provider)))
+  assert.equal(getModelById('seedance-2.5-unfiltered'), undefined)
+})
+
+test('Seedream image models remain available through BytePlus', () => {
+  assert.ok(getImageModels().some((model) => model.id === 'seedream-5-pro' && model.provider === 'byteplus'))
+  assert.ok(getImageModels().every((model) => ['mulerouter', 'byteplus'].includes(model.provider)))
 })
 
 test('base path does not duplicate /spite', () => {

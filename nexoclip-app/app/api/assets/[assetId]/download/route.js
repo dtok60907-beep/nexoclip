@@ -1,17 +1,40 @@
 import { SESSION_COOKIE } from '../../../../../src/lib/auth/session.js';
+import { getCurrentSession } from '../../../../../src/services/authService.js';
+import { getPool } from '../../../../../src/db/pool.js';
 import { resolveTenantContext } from '../../../../../src/services/tenantContext.js';
 import { attachmentDisposition, createAssetDownload, createStorage, DISPLAY_DOWNLOAD_CACHE } from '../../../../../src/services/assetService.js';
 
 export const runtime = 'nodejs';
 
-export function createAssetDownloadGetHandler({ resolveContext = resolveTenantContext, getDownload = createAssetDownload, storageFactory = createStorage } = {}) {
+export function createAssetDownloadGetHandler({
+  resolveContext = resolveTenantContext,
+  getDownload = createAssetDownload,
+  storageFactory = createStorage,
+  lookupAssetWorkspace = async (token, assetId) => {
+    const session = await getCurrentSession(token);
+    if (!session?.user_id) return null;
+    const res = await getPool().query(
+      `SELECT a.workspace_id
+       FROM assets a
+       JOIN workspace_members wm ON wm.workspace_id = a.workspace_id AND wm.user_id = $2
+       WHERE a.id = $1
+       LIMIT 1`,
+      [assetId, session.user_id],
+    );
+    return res.rows[0]?.workspace_id || null;
+  },
+} = {}) {
   return async function GET(request, { params }) {
     try {
       const url = new URL(request.url);
-      const workspaceId = request.headers.get('x-workspace-id') || url.searchParams.get('workspace_id');
-      if (!workspaceId) throw Object.assign(new Error('workspace_id is required'), { status: 400 });
-      const tenant = await resolveContext({ token: request.cookies.get(SESSION_COOKIE)?.value, workspaceId });
+      const token = request.cookies.get(SESSION_COOKIE)?.value;
       const { assetId } = await params;
+      let workspaceId = request.headers.get('x-workspace-id') || url.searchParams.get('workspace_id');
+      if (!workspaceId && token && assetId) {
+        workspaceId = await lookupAssetWorkspace(token, assetId).catch(() => null);
+      }
+      if (!workspaceId) throw Object.assign(new Error('workspace_id is required'), { status: 400 });
+      const tenant = await resolveContext({ token, workspaceId });
       const variant = url.searchParams.get('variant') === 'thumb' ? 'thumb' : null;
       // ?download=1: save the file instead of showing it (e.g. a rendered video).
       const attachment = url.searchParams.get('download') === '1' && !variant;

@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { getPool } from '../../../../../src/db/pool.js';
-import { createBillingWebhookService } from '../../../../../src/services/billingService.js';
+import { createBillingWebhookService, hasBillingPayment } from '../../../../../src/services/billingService.js';
 import { subscriptionService } from '../../../../../src/services/subscriptionService.js';
 import { topupService } from '../../../../../src/services/topupService.js';
 
@@ -18,6 +18,9 @@ export async function POST(request) {
     handler: async ({ eventId }) => { if (!(await subscriptionService().settleByTxnId(eventId))) await topupService().settleByTxnId(eventId); },
   });
   try {
+    if (!(await hasBillingPayment(getPool(), 'meldapay', invoiceId))) {
+      return NextResponse.json({ error: 'Payment invoice not found' }, { status: 404 });
+    }
     await service.receive({ providerKey: 'meldapay', eventId: invoiceId, eventType: `invoice.${payload.status || 'unknown'}`, rawBody, signature: null });
     return NextResponse.json({ ok: true });
   } catch (error) {

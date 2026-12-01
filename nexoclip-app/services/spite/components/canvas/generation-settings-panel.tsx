@@ -187,7 +187,7 @@ export function GenerationSettingsPanel({ node, onClose, onPatch }: Props) {
           </button>
 
           {modelOpen ? (
-            <div className={`${POPOVER_CARD} mt-2 w-full md:mt-0 md:absolute md:right-[calc(100%+10px)] md:top-0 z-50 md:w-[370px]`}>
+            <div className={`${POPOVER_CARD} mt-2 w-full`}>
               <div className="border-b border-zinc-100 p-2.5">
                 <div className="flex items-center gap-2 rounded-[10px] border border-zinc-200 bg-[#f5f5f7] px-2.5 py-2 text-zinc-400">
                   <Search size={14} strokeWidth={1.8} />

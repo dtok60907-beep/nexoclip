@@ -624,7 +624,7 @@ export default function StandaloneShell({ initialTab, children }) {
     const projectId = (params.get('project') || '').trim();
     if (projectId && /^[a-zA-Z0-9_-]{4,100}$/.test(projectId)) {
       const fwd = new URLSearchParams({ embedded: 'canvas' });
-      for (const key of ['marketingSeed', 'marketingApprovalSeed', 'marketingWorkspace']) {
+      for (const key of ['marketingSeed', 'marketingApprovalSeed', 'marketingWorkspace', 'videoModel']) {
         const val = params.get(key);
         if (val) fwd.set(key, val);
       }
@@ -891,6 +891,9 @@ export default function StandaloneShell({ initialTab, children }) {
         if (workspace?.id && typeof window !== 'undefined') {
           window.sessionStorage.setItem('nexoclip_workspace_id', workspace.id);
           window.sessionStorage.setItem('nexoclip_workspace_name', workspace.name);
+          try {
+            window.localStorage.setItem('nexoclip_workspace_id', workspace.id);
+          } catch {}
         }
         if (!cancelled) setAuthStatus('authenticated');
         if (workspace?.id) void refreshBalance();

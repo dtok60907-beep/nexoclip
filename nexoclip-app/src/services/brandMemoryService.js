@@ -560,7 +560,7 @@ export function extractBrandContextTree(brandKit, products = []) {
                 av.wardrobe ? `Wardrobe: ${av.wardrobe}` : '',
                 av.voiceStyle ? `Voice Style: ${av.voiceStyle}` : '',
                 av.lighting ? `Lighting: ${av.lighting}` : '',
-                av.imageUrl ? `Portrait Asset: ${av.imageUrl}` : '',
+                av.referenceSheet?.imageUrl ? `Reference Sheet Asset: ${av.referenceSheet.imageUrl}` : 'Reference Sheet: not created yet',
               ]
                 .filter(Boolean)
                 .join('\n'),
@@ -609,10 +609,10 @@ export function formatContextForPrompt(ctx) {
       Array.isArray(b.claimsToAvoid) && b.claimsToAvoid.length ? `Claims to Avoid: ${b.claimsToAvoid.join(' | ')}` : null,
       Array.isArray(b.competitors) && b.competitors.length ? `Known Competitors: ${b.competitors.join(', ')}` : null,
       Array.isArray(b.avatars) && b.avatars.length
-        ? `Brand Avatars (SAVED in My Brand — use for character consistency & @mentions): ${b.avatars
-            .map((a) => `${a.name}${a.description ? ` (${a.description})` : ''}`)
+        ? `Brand Avatars (SAVED in My Brand — select by exact name; Marketing must use each avatar's 16:9 reference sheet, generating and saving one from its portrait if missing): ${b.avatars
+            .map((a) => `${a.name}${a.description ? ` (${a.description})` : ''}${a.referenceSheet?.assetId || a.referenceSheet?.imageUrl ? ' [reference sheet ready]' : ' [portrait only; reference sheet needed]'}`)
             .join(' | ')}`
-        : 'Brand Avatars: NO SAVED AVATAR IN MY BRAND YET (for UGC/creator ads, include sceneKit.avatar in generate_scene_kit or propose generate_brand_avatar so it generates via AI Influencer and auto-saves to My Brand -> Avatars!)',
+        : 'Brand Avatars: NO SAVED AVATAR IN MY BRAND YET (for UGC/creator ads, include a character profile in sceneKit.avatar; Marketing creates and saves a 16:9 reference sheet directly with the location/prop image model.)',
       b.instagram || b.tiktok || b.youtube ? `Socials: IG=${b.instagram || '-'} TikTok=${b.tiktok || '-'} YT=${b.youtube || '-'}` : null,
     ].filter(Boolean);
     if (lines.length) sections.push(`## MY BRAND\n${lines.join('\n')}`);

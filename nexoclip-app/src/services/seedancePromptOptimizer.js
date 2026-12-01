@@ -5,8 +5,9 @@
 // `@Prop`/`@Character` reference locks, and zero AI-gibberish text overlays.
 
 const DEFAULT_OPTIMIZER_MODEL = 'dola-seed-2-1-turbo-260628';
+const TOKENHUB_OPTIMIZER_MODEL = 'hy4-flash';
 const BYTEPLUS_ENDPOINT = 'https://ark.ap-southeast.bytepluses.com/api/v3/chat/completions';
-const OPENROUTER_ENDPOINT = 'https://openrouter.ai/api/v1/chat/completions';
+const TOKENHUB_ENDPOINT = 'https://tokenhub-intl.tencentcloudmaas.com/v1/chat/completions';
 
 const BAD_VISUAL_PATTERNS = [
   /\b(stiker|tulisan|grafik|sertifikat|piagam|tombol|slide foto|kamar kosan|botol whey|pria gym|wanita fitness|angkat besi|tutup botol|bubuk putih)\b/i,
@@ -166,21 +167,19 @@ export async function optimizeSeedancePrompt({
   }
 
   const byteplusKey = String(env.BYTEPLUS_API_KEY || '').trim();
-  const openRouterKey = String(env.OPENROUTER_API_KEY || '').trim();
-  if (!byteplusKey && !openRouterKey) {
+  const tokenHubKey = String(env.TOKENHUB_API_KEY || env.TENCENT_TOKENHUB_API_KEY || '').trim();
+  if (!byteplusKey && !tokenHubKey) {
     return ensureImperfectionFirstVideoGuardrails(cleanedRaw);
   }
 
   const useBytePlus = Boolean(byteplusKey);
-  const endpoint = useBytePlus ? BYTEPLUS_ENDPOINT : OPENROUTER_ENDPOINT;
+  const endpoint = useBytePlus
+    ? BYTEPLUS_ENDPOINT
+    : `${String(env.TOKENHUB_BASE_URL || 'https://tokenhub-intl.tencentcloudmaas.com/v1').replace(/\/+$/, '')}/chat/completions`;
   const headers = {
     'Content-Type': 'application/json',
-    Authorization: `Bearer ${useBytePlus ? byteplusKey : openRouterKey}`,
+    Authorization: `Bearer ${useBytePlus ? byteplusKey : tokenHubKey}`,
   };
-  if (!useBytePlus) {
-    headers['HTTP-Referer'] = env.APP_BASE_URL || 'https://nexoclip.com';
-    headers['X-Title'] = 'Nexoclip Seedance 2.5 Prompt Optimizer';
-  }
 
   const system = buildOptimizerSystemPrompt();
   const user = buildOptimizerUserMessage({
@@ -209,7 +208,7 @@ export async function optimizeSeedancePrompt({
         ],
       }
     : {
-        model: 'anthropic/claude-sonnet-4',
+        model: TOKENHUB_OPTIMIZER_MODEL,
         max_tokens: 900,
         temperature: 0.65,
         messages: [

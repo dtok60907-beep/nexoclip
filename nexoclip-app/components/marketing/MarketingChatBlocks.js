@@ -551,16 +551,56 @@ const ACTION_META = {
   update_brand: { label: 'Update My Brand', icon: Sparkles },
 };
 
+const VIDEO_MODEL_LABELS = {
+  'seedance-2.5': 'Seedance 2.5',
+  'bytedance/seedance-2.5': 'Seedance 2.5',
+  'seedance-2.0': 'Seedance 2.0',
+  'seedance-2.0-pro': 'Seedance 2.0',
+  'bytedance/seedance-2.0': 'Seedance 2.0',
+  'kling-video-v4': 'Kling 4.0',
+  'kling-4.0': 'Kling 4.0',
+  'tencent/kling-video-v4': 'Kling 4.0',
+  'wand-vega-video-1.5-pro': 'Wand Vega 1.5 Pro',
+  'tencent/wand-vega-video-1.5-pro': 'Wand Vega 1.5 Pro',
+  'w3.0-video': 'Wan 3.0',
+  'wan-3.0': 'Wan 3.0',
+};
+
+function formatApprovalVideoModel(raw) {
+  const key = String(raw || '').trim().toLowerCase();
+  if (!key) return '';
+  return VIDEO_MODEL_LABELS[key] || String(raw);
+}
+
 /**
  * Human-in-the-Loop Approval Card for paid media generation / external actions.
  * Supports live status polling & inline `<video controls>` playback for async video renders.
  */
 export function ApprovalActionCard({ approval, busy = false, openingCanvas = false, onDecide, onPollStatus, onOpenInCanvas }) {
+  const [lightboxItem, setLightboxItem] = useState(null);
   const approvalId = approval?.id || null;
   const status = approval?.status || 'pending';
   const result = approval?.result_json || {};
+  const payload = approval?.payload_json || {};
+  const videoModelLabel =
+    result.videoModelLabel ||
+    formatApprovalVideoModel(result.videoModel || payload.videoModel) ||
+    '';
   const generationId = result?.generationId || null;
-  const shouldPoll = Boolean(approvalId && status === 'executing' && generationId && onPollStatus);
+  const isBatchVideo =
+    result?.mediaType === 'video_batch_job' ||
+    (Array.isArray(result?.clips) && result.clips.length > 1);
+  const pendingSegments = Array.isArray(payload?.segments) ? payload.segments : [];
+  const shouldPoll = Boolean(approvalId && status === 'executing' && (generationId || isBatchVideo || result.mediaType === 'scene_kit') && onPollStatus);
+
+  useEffect(() => {
+    if (!lightboxItem) return undefined;
+    const onKey = (e) => {
+      if (e.key === 'Escape') setLightboxItem(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [lightboxItem]);
 
   useEffect(() => {
     if (!shouldPoll) return undefined;
@@ -583,7 +623,100 @@ export function ApprovalActionCard({ approval, busy = false, openingCanvas = fal
   const jobStatus = String(result.jobStatus || 'queued').toLowerCase();
   const progress = Math.min(100, Math.max(0, Number(result.progress || 0)));
 
+  const isGalleryResult =
+    status === 'completed' &&
+    ((result.mediaType === 'scene_kit') ||
+      (result.mediaType === 'avatar' && Boolean(result.url)) ||
+      (result.mediaType === 'image' && Boolean(result.url)));
+
+  const galleryItems = [];
+  if (status === 'completed' && result.mediaType === 'scene_kit') {
+    if (result.avatar?.url) {
+      galleryItems.push({
+        key: 'avatar',
+        kind: 'Character Sheet',
+        badgeClass: 'bg-violet-50 text-violet-700 ring-violet-200/80',
+        tag: `@${result.avatar.tag || result.avatar.name}`,
+        title: result.avatar.name || 'Character Avatar',
+        subtitle: result.avatar.reusedFromMyBrand ? 'Reused from My Brand' : 'Saved to My Brand · 16:9 Sheet',
+        url: result.avatar.url,
+        featured: true,
+      });
+    }
+    (result.location?.assets || []).forEach((loc, i) => {
+      if (!loc?.url) return;
+      const derivedPlace = String(loc.name || loc.label || result.location.name || '')
+        .replace(/^(?:Background|Lokasi|Location|Setting|Angle|Shot)\s*[A-Z0-9]+\s*[·:\-–—]\s*/i, '')
+        .replace(/\s*·\s*4-Panel Sheet$/i, '')
+        .trim();
+      const locTag =
+        loc.tag ||
+        (derivedPlace ? derivedPlace.replace(/[^\w]+/g, '-').replace(/^-+|-+$/g, '') : '') ||
+        result.location.tag ||
+        result.location.name;
+      galleryItems.push({
+        key: `loc-${i}`,
+        kind: 'Location Sheet',
+        badgeClass: 'bg-emerald-50 text-emerald-700 ring-emerald-200/80',
+        tag: `@${locTag}`,
+        title: loc.label || `Location Sheet ${String.fromCharCode(65 + i)}`,
+        subtitle: '4-Panel Reference (Front · Top · Reverse · Side)',
+        url: loc.url,
+      });
+    });
+    (result.productSubProps?.assets || []).forEach((sp, i) => {
+      if (!sp?.url) return;
+      galleryItems.push({
+        key: `sub-${i}`,
+        kind: 'Product Sheet',
+        badgeClass: 'bg-sky-50 text-sky-700 ring-sky-200/80',
+        tag: `@${result.productSubProps.tag || result.productSubProps.productName}`,
+        title: sp.label || `Product Sheet ${String.fromCharCode(66 + i)}`,
+        subtitle: sp.sheetType === 'prop_in_use'
+          ? `${result.productSubProps.productName || 'Product'} · Usage Reference (Hands Only)`
+          : result.productSubProps.productName || 'Product Multi-View Sheet',
+        url: sp.url,
+      });
+    });
+    (result.extraProps || []).forEach((ep, i) => {
+      if (!ep?.url) return;
+      galleryItems.push({
+        key: `ep-${i}`,
+        kind: 'Prop Sheet',
+        badgeClass: 'bg-amber-50 text-amber-800 ring-amber-200/80',
+        tag: `@${ep.tag || ep.name}`,
+        title: ep.name || `Prop ${i + 1}`,
+        subtitle: ep.description || 'Multi-View Prop Reference',
+        url: ep.url,
+      });
+    });
+  } else if (status === 'completed' && result.mediaType === 'avatar' && result.url) {
+    const cleanTag = String(result.name || 'Creator').replace(/[^\w]+/g, '-').replace(/^-+|-+$/g, '');
+    galleryItems.push({
+      key: 'single-avatar',
+      kind: 'Character Sheet',
+      badgeClass: 'bg-violet-50 text-violet-700 ring-violet-200/80',
+      tag: `@${cleanTag}`,
+      title: result.name || 'Brand Avatar',
+      subtitle: result.savedToMyBrand ? 'Saved to My Brand → Avatars' : (result.modelLabel || 'Character Reference Sheet'),
+      url: result.url,
+      featured: true,
+    });
+  } else if (status === 'completed' && result.mediaType === 'image' && result.url) {
+    galleryItems.push({
+      key: 'single-keyframe',
+      kind: 'Keyframe',
+      badgeClass: 'bg-slate-100 text-slate-700 ring-slate-200/80',
+      tag: result.aspectRatio || '16:9',
+      title: approval.title || 'Keyframe Image',
+      subtitle: `${result.model || 'Seedream'} · Saved to Asset Library`,
+      url: result.url,
+      featured: true,
+    });
+  }
+
   return (
+    <>
     <div className="mt-3 overflow-hidden rounded-xl border border-[#E4E4EE] bg-[#FAFAFC]">
       <div className="flex items-start justify-between gap-3 bg-white px-3.5 py-3">
         <div className="flex min-w-0 items-start gap-2.5">
@@ -596,6 +729,18 @@ export function ApprovalActionCard({ approval, busy = false, openingCanvas = fal
               <span className="rounded-md bg-[#F1F1F5] px-1.5 py-0.5 text-[10px] font-semibold text-[#525568]">
                 {meta.label}
               </span>
+              {videoModelLabel && ['generate_video', 'generate_scene_kit'].includes(approval.action_type) && (
+                <span className="rounded-md bg-[#F2F0FF] px-1.5 py-0.5 text-[10px] font-semibold text-[#5B45F2] ring-1 ring-[#DDD6FE]">
+                  {videoModelLabel}
+                </span>
+              )}
+              {approval.action_type === 'generate_video' && (pendingSegments.length > 1 || (Number(payload.durationSeconds || payload.duration || 0) > 30)) && (
+                <span className="rounded-md bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700 ring-1 ring-emerald-200/70">
+                  {pendingSegments.length > 1
+                    ? `${pendingSegments.length} Clips · ${payload.executionMode === 'independent' ? 'Parallel' : 'Chained'} · Auto-Stitch`
+                    : `${payload.durationSeconds || payload.duration}s · Chained Auto-Stitch`}
+                </span>
+              )}
               {Number(approval.estimated_credits) > 0 && status === 'pending' && (
                 <span className="rounded-md bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700 ring-1 ring-amber-200/70">
                   ~{approval.estimated_credits} credits
@@ -604,6 +749,18 @@ export function ApprovalActionCard({ approval, busy = false, openingCanvas = fal
             </div>
             {approval.description && (
               <p className="mt-0.5 text-[12px] leading-relaxed text-[#64677A]">{approval.description}</p>
+            )}
+            {status === 'pending' && approval.action_type === 'generate_video' && pendingSegments.length > 1 && (
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                {pendingSegments.map((seg, idx) => (
+                  <span
+                    key={idx}
+                    className="inline-flex items-center rounded-md bg-slate-100 px-2 py-0.5 text-[10.5px] font-medium text-[#3F4150] ring-1 ring-slate-200/80"
+                  >
+                    {seg.title || `Part ${idx + 1}`} · {seg.durationSeconds || 10}s
+                  </span>
+                ))}
+              </div>
             )}
             {status === 'pending' && approval.action_type === 'generate_scene_kit' && approval.payload_json?.sceneKit && (
               <div className="mt-2 flex flex-wrap gap-1.5">
@@ -673,13 +830,13 @@ export function ApprovalActionCard({ approval, busy = false, openingCanvas = fal
             >
               Dismiss
             </button>
-            {onOpenInCanvas && ['generate_scene_kit', 'generate_brand_avatar', 'generate_video', 'generate_keyframe', 'generate_voiceover', 'generate_music'].includes(approval.action_type) && (
+            {onOpenInCanvas && ['generate_video', 'generate_keyframe', 'generate_voiceover', 'generate_music'].includes(approval.action_type) && (
               <button
                 type="button"
                 disabled={openingCanvas}
                 onClick={() => onOpenInCanvas(approval)}
                 className="inline-flex items-center gap-1 rounded-lg border border-[#DCDCE6] bg-white px-2.5 py-1 text-[11.5px] font-medium text-[#171821] transition hover:bg-[#F2F2F7] disabled:opacity-50"
-                title="Buka di AI Video Canvas (Seedance 2.5 Omni + Props & @mentions)"
+                title="Buka di AI Video Canvas dengan Props & @mentions"
               >
                 {openingCanvas ? <Loader2 className="h-3 w-3 animate-spin" /> : <Workflow className="h-3 w-3 text-[#5B45F2]" />}
                 Canvas
@@ -692,19 +849,35 @@ export function ApprovalActionCard({ approval, busy = false, openingCanvas = fal
               className="inline-flex items-center gap-1.5 rounded-lg bg-[#5B45F2] px-3 py-1 text-[11.5px] font-semibold text-white transition hover:bg-[#4934DC] disabled:opacity-60"
             >
               {busy ? <Loader2 className="h-3 w-3 animate-spin" /> : <Check className="h-3 w-3" />}
-              {busy ? 'Running…' : 'Approve & Run'}
+              {busy
+                ? 'Running…'
+                : approval.action_type === 'generate_scene_kit'
+                  ? 'Approve & Generate Assets'
+                  : 'Approve & Run'}
             </button>
           </div>
         </div>
       )}
 
-      {/* Live Video Render Progress */}
-      {status === 'executing' && result.mediaType === 'video_job' && (
+      {/* Live Video Render Progress (Single Clip or Multi-Clip Auto-Stitch) */}
+      {status === 'executing' && result.mediaType === 'scene_kit' && (
+        <div className="space-y-2 border-t border-[#EFEFF5] bg-[#FAFAFC] px-3.5 py-3" aria-live="polite">
+          <div className="flex items-center justify-between gap-2 text-[11.5px]">
+            <span className="font-medium text-[#282A35]">{result.progressLabel || 'Menyiapkan aset visual…'}</span>
+            <span className="text-[#7A7D8F]">{result.completedAssets || 0}/{result.totalAssets || '…'}</span>
+          </div>
+          <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#E6E6F0]">
+            <div className="h-full rounded-full bg-[#5B45F2] transition-all duration-500" style={{ width: `${progress || 8}%` }} />
+          </div>
+        </div>
+      )}
+      {status === 'executing' && (result.mediaType === 'video_job' || result.mediaType === 'video_batch_job') && (
         <div className="space-y-2 border-t border-[#EFEFF5] bg-[#FAFAFC] px-3.5 py-3">
           <div className="flex flex-wrap items-center justify-between gap-2 text-[11.5px]">
             <span className="font-medium text-[#282A35]">
-              {result.videoModelLabel || result.videoModel || 'Seedance 2.5'} · {result.duration || 8}s ·{' '}
+              {videoModelLabel || 'Seedance 2.5'} · {result.totalDuration || result.duration || 8}s ·{' '}
               {result.resolution || '720p'} · {result.aspectRatio || '9:16'}
+              {result.totalClips > 1 ? ` · ${result.totalClips} clips (Auto-Stitch)` : ''}
               {result.generateAudio ? ' · Audio' : ''}
               {result.referenceCount > 0 ? ` · ${result.referenceCount} refs` : ''}
             </span>
@@ -718,8 +891,62 @@ export function ApprovalActionCard({ approval, busy = false, openingCanvas = fal
               style={{ width: `${progress > 5 ? progress : 18}%` }}
             />
           </div>
+          {Array.isArray(result.clips) && result.clips.length > 1 && (
+            <div className="flex flex-wrap gap-1.5 pt-0.5">
+              {result.clips.map((clip, idx) => {
+                const st = String(clip.jobStatus || 'queued').toLowerCase();
+                const done = st === 'succeeded';
+                const waitingChain = st === 'waiting_chain';
+                const active = st === 'running' || st === 'processing';
+                return (
+                  <span
+                    key={clip.generationId || idx}
+                    className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[10.5px] font-medium ring-1 ${
+                      done
+                        ? 'bg-emerald-50 text-emerald-700 ring-emerald-200/80'
+                        : active
+                          ? 'bg-violet-50 text-[#5B45F2] ring-violet-200/80'
+                          : waitingChain
+                            ? 'bg-amber-50/80 text-amber-800 ring-amber-200/70'
+                            : 'bg-white text-[#64677A] ring-[#E4E4EE]'
+                    }`}
+                  >
+                    {done ? (
+                      <Check className="h-3 w-3" />
+                    ) : active ? (
+                      <Loader2 className="h-3 w-3 animate-spin" />
+                    ) : (
+                      <Clock className="h-3 w-3 opacity-60" />
+                    )}
+                    <span>
+                      {clip.title || `Part ${idx + 1}`}{' '}
+                      {done
+                        ? 'Done'
+                        : waitingChain
+                          ? `(Menunggu Part ${idx} untuk kunci suara)`
+                          : active && clip.progress > 0
+                            ? `${clip.progress}%`
+                            : st === 'queued'
+                              ? clip.chainedFromAssetId
+                                ? 'Chained · Queued'
+                                : 'Queued'
+                              : 'Rendering'}
+                    </span>
+                  </span>
+                );
+              })}
+            </div>
+          )}
           <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#7A7D8F]">
-            <span>Rendering video on {result.videoModelLabel || 'Seedance 2.5'} (est. 1–2 min). Playback will appear here automatically.</span>
+            <span>
+              {jobStatus === 'stitching' || result.stitching
+                ? 'Semua klip selesai! Menggabungkan video otomatis (FFmpeg Smart Polish)…'
+                : result.totalClips > 1
+                  ? result.executionMode === 'chained'
+                    ? `Sequential Voice/Style Chaining (${result.totalClips} part di ${videoModelLabel || 'Seedance 2.5'}) → otomatis digabung jadi 1 MP4.`
+                    : `Rendering ${result.totalClips} klip paralel di ${videoModelLabel || 'Seedance 2.5'} lalu otomatis digabung jadi 1 MP4.`
+                  : `Rendering video on ${videoModelLabel || 'Seedance 2.5'} (est. 1–2 min). Playback will appear here automatically.`}
+            </span>
             {onOpenInCanvas && (
               <button
                 type="button"
@@ -735,8 +962,8 @@ export function ApprovalActionCard({ approval, busy = false, openingCanvas = fal
         </div>
       )}
 
-      {/* Completed Result Preview (Keyframe Image / Playable Audio MP3 / Playable Video MP4 / Meta Campaign) */}
-      {status === 'completed' && (
+      {/* Completed Result Preview (Playable Video MP4 / Audio MP3 / Video Handoff / Meta Campaign) */}
+      {status === 'completed' && !isGalleryResult && (
         <div className="border-t border-[#EFEFF5] bg-[#FAFAFC] px-3.5 py-3">
           {result.mediaType === 'video' && result.url && (
             <div className="space-y-2.5">
@@ -752,9 +979,14 @@ export function ApprovalActionCard({ approval, busy = false, openingCanvas = fal
               <div className="flex flex-wrap items-center justify-between gap-2 text-[11.5px] text-[#525568]">
                 <div className="flex flex-wrap items-center gap-1.5">
                   <span className="font-semibold text-[#171821]">
-                    {result.videoModelLabel || result.videoModel || 'Seedance 2.5'}
+                    {videoModelLabel || 'Seedance 2.5'}
                   </span>
-                  <span>· {result.duration || 8}s</span>
+                  {result.stitched && Array.isArray(result.clips) && result.clips.length > 1 && (
+                    <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700 ring-1 ring-emerald-200/70">
+                      Auto-Stitched · {result.clips.length} Clips
+                    </span>
+                  )}
+                  <span>· {result.totalDuration || result.duration || 8}s</span>
                   <span>· {result.resolution || '720p'}</span>
                   <span>· {result.aspectRatio || '9:16'}</span>
                   {result.creditsCharged ? <span>· {result.creditsCharged} credits</span> : null}
@@ -765,7 +997,7 @@ export function ApprovalActionCard({ approval, busy = false, openingCanvas = fal
                     download={result.filename || 'nexoclip-ad.mp4'}
                     className="inline-flex items-center gap-1 rounded-lg border border-[#DCDCE6] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#171821] transition hover:bg-[#F2F2F7]"
                   >
-                    <Download className="h-3 w-3" /> Download MP4
+                    <Download className="h-3 w-3" /> {result.stitched ? 'Download Full MP4' : 'Download MP4'}
                   </a>
                   {onOpenInCanvas && (
                     <button
@@ -780,6 +1012,28 @@ export function ApprovalActionCard({ approval, busy = false, openingCanvas = fal
                   )}
                 </div>
               </div>
+              {result.stitchWarning && (
+                <div className="rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[11px] text-amber-800">
+                  {result.stitchWarning}
+                </div>
+              )}
+              {Array.isArray(result.clips) && result.clips.length > 1 && (
+                <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                  <span className="text-[10.5px] font-semibold uppercase tracking-wide text-[#7A7D8F]">Individual Clips:</span>
+                  {result.clips.map((c, idx) => (
+                    <a
+                      key={c.generationId || idx}
+                      href={c.downloadUrl || c.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 rounded-md border border-[#E2E2EC] bg-white px-2 py-0.5 text-[10.5px] font-medium text-[#3F4150] transition hover:border-[#5B45F2]/50 hover:text-[#5B45F2]"
+                    >
+                      <Film className="h-2.5 w-2.5" />
+                      {c.title || `Part ${idx + 1}`} ({c.duration || 10}s)
+                    </a>
+                  ))}
+                </div>
+              )}
             </div>
           )}
 
@@ -985,12 +1239,186 @@ export function ApprovalActionCard({ approval, busy = false, openingCanvas = fal
         </div>
       )}
 
-      {status === 'failed' && result.error && (
-        <div className="border-t border-red-100 bg-red-50/70 px-3.5 py-2 text-[11.5px] text-red-700">
-          {result.error}
+      {status === 'failed' && (
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-red-100 bg-red-50/70 px-3.5 py-2.5 text-[11.5px] text-red-700">
+          <span className="min-w-0 flex-1 break-words">
+            {result.error || 'Eksekusi gagal. Silakan coba lagi.'}
+          </span>
+          {onDecide && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => onDecide(approval.id, 'approve')}
+              className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-red-600 px-2.5 py-1 text-[11px] font-semibold text-white transition hover:bg-red-700 disabled:opacity-60"
+            >
+              {busy ? <Loader2 className="h-3 w-3 animate-spin" /> : <Play className="h-3 w-3" />}
+              {busy ? 'Retrying…' : 'Retry'}
+            </button>
+          )}
         </div>
       )}
     </div>
+
+    {/* Clean Editorial Reference Sheet Gallery (outside the compact approval card, zero cropping) */}
+    {isGalleryResult && galleryItems.length > 0 && (
+      <div className="mt-3 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 px-0.5">
+          <div className="flex flex-wrap items-center gap-2 text-[12px]">
+            <span className="font-semibold text-[#171821]">
+              {result.mediaType === 'scene_kit'
+                ? `Pre-Production Reference Sheets (${galleryItems.length})`
+                : result.mediaType === 'avatar'
+                  ? 'Character Reference Sheet'
+                  : 'Generated Visual Asset'}
+            </span>
+            {Number(result.creditsCharged) > 0 && (
+              <span className="rounded-full bg-[#F1F1F6] px-2 py-0.5 text-[10.5px] font-medium text-[#64677A]">
+                {result.creditsCharged} credits
+              </span>
+            )}
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {(result.avatar?.savedToMyBrand || result.savedToMyBrand) && (
+              <a
+                href="/studio/brand-kit"
+                className="inline-flex items-center gap-1 rounded-lg border border-[#DCDCE6] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#171821] transition hover:bg-[#F2F2F7]"
+              >
+                My Brand <ExternalLink className="h-3 w-3" />
+              </a>
+            )}
+            {onOpenInCanvas && (
+              <button
+                type="button"
+                disabled={openingCanvas}
+                onClick={() => onOpenInCanvas(approval)}
+                className="inline-flex items-center gap-1 rounded-lg bg-[#5B45F2] px-3 py-1 text-[11px] font-semibold text-white transition hover:bg-[#4934DC] disabled:opacity-60"
+              >
+                {openingCanvas ? <Loader2 className="h-3 w-3 animate-spin" /> : <Workflow className="h-3 w-3" />}
+                Open in Canvas
+              </button>
+            )}
+          </div>
+        </div>
+
+        <div className={`grid gap-3 ${galleryItems.length === 1 ? 'grid-cols-1' : 'grid-cols-1 sm:grid-cols-2'}`}>
+          {galleryItems.map((item) => (
+            <div
+              key={item.key}
+              className={`group overflow-hidden rounded-2xl border border-[#E6E6F0] bg-white shadow-[0_2px_10px_-4px_rgba(24,24,48,0.06)] transition hover:border-[#C8C6E8] hover:shadow-[0_8px_24px_-8px_rgba(91,69,242,0.14)] ${
+                item.featured && galleryItems.length > 1 ? 'sm:col-span-2' : ''
+              }`}
+            >
+              <button
+                type="button"
+                onClick={() => setLightboxItem(item)}
+                className="relative block w-full bg-[#F4F4F8] p-2 text-left focus:outline-none"
+                title="Klik untuk perbesar penuh"
+              >
+                <img
+                  src={item.url}
+                  alt={item.title}
+                  className={`mx-auto w-full rounded-xl object-contain transition duration-200 group-hover:scale-[1.01] ${
+                    item.featured ? 'max-h-[380px]' : 'max-h-[280px]'
+                  }`}
+                />
+                <span className="pointer-events-none absolute right-3.5 top-3.5 rounded-lg bg-black/65 px-2 py-0.5 text-[10px] font-medium text-white opacity-0 backdrop-blur-xs transition group-hover:opacity-100">
+                  Klik perbesar
+                </span>
+              </button>
+              <div className="flex items-start justify-between gap-2 border-t border-[#F0F0F6] px-3.5 py-2.5">
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className={`inline-flex items-center rounded-md px-1.5 py-0.5 text-[10px] font-semibold ring-1 ${item.badgeClass}`}>
+                      {item.kind}
+                    </span>
+                    <span className="truncate rounded-md bg-[#F3F3F8] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#3F4150]">
+                      {item.tag}
+                    </span>
+                  </div>
+                  <div className="mt-1 truncate text-[12px] font-semibold text-[#171821]">{item.title}</div>
+                  {item.subtitle && (
+                    <div className="truncate text-[11px] text-[#7A7D8F]">{item.subtitle}</div>
+                  )}
+                </div>
+                <a
+                  href={`${item.url}${item.url.includes('?') ? '&' : '?'}download=1`}
+                  download
+                  onClick={(e) => e.stopPropagation()}
+                  className="mt-0.5 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-[#E4E4EE] bg-white text-[#525568] transition hover:border-[#5B45F2]/40 hover:text-[#5B45F2]"
+                  title="Download gambar penuh"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                </a>
+              </div>
+            </div>
+          ))}
+        </div>
+
+        {Array.isArray(result.warnings) && result.warnings.length > 0 && (
+          <div className="rounded-xl border border-amber-200/80 bg-amber-50/70 px-3 py-2 text-[11px] text-amber-800">
+            Catatan: {result.warnings.join(' · ')}
+          </div>
+        )}
+      </div>
+    )}
+
+    {/* Full-Resolution Lightbox Modal */}
+    {lightboxItem && (
+      <div
+        className="fixed inset-0 z-[120] flex items-center justify-center bg-black/80 p-4 backdrop-blur-xs"
+        onClick={() => setLightboxItem(null)}
+      >
+        <div
+          className="relative flex max-h-[92vh] max-w-[94vw] flex-col overflow-hidden rounded-2xl bg-[#111218] shadow-2xl ring-1 ring-white/15"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <div className="flex items-center justify-between gap-4 border-b border-white/10 px-4 py-2.5 text-white">
+            <div className="flex min-w-0 items-center gap-2">
+              <span className="rounded-md bg-white/10 px-2 py-0.5 text-[10.5px] font-semibold text-white/90">
+                {lightboxItem.kind}
+              </span>
+              <span className="truncate text-[13px] font-semibold">{lightboxItem.title}</span>
+              <span className="hidden rounded bg-white/10 px-1.5 py-0.5 font-mono text-[10.5px] text-white/75 sm:inline">
+                {lightboxItem.tag}
+              </span>
+            </div>
+            <div className="flex shrink-0 items-center gap-2">
+              <a
+                href={`${lightboxItem.url}${lightboxItem.url.includes('?') ? '&' : '?'}download=1`}
+                download
+                className="inline-flex items-center gap-1 rounded-lg bg-white/10 px-2.5 py-1 text-[11px] font-semibold text-white transition hover:bg-white/20"
+              >
+                <Download className="h-3.5 w-3.5" /> Download
+              </a>
+              <a
+                href={lightboxItem.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 rounded-lg bg-white/10 px-2.5 py-1 text-[11px] font-semibold text-white transition hover:bg-white/20"
+              >
+                <ExternalLink className="h-3.5 w-3.5" /> Tab Baru
+              </a>
+              <button
+                type="button"
+                onClick={() => setLightboxItem(null)}
+                className="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-white/10 text-white transition hover:bg-white/20"
+                aria-label="Tutup preview"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+          </div>
+          <div className="flex flex-1 items-center justify-center overflow-auto bg-[#0B0C10] p-3">
+            <img
+              src={lightboxItem.url}
+              alt={lightboxItem.title}
+              className="max-h-[82vh] max-w-[90vw] rounded-lg object-contain"
+            />
+          </div>
+        </div>
+      </div>
+    )}
+    </>
   );
 }
 

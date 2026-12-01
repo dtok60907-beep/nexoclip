@@ -77,7 +77,11 @@ export function validateVideoGenerationInput(input, options = {}) {
   }
   const isSeedance25 = isSeedance25Model(model);
   const isWan3 = /^(?:mulerouter\/)?w3\.0-video(?:-prime)?(?:-pro)?$/.test(model);
+  const isTencentKling4 = /^(?:tencent\/)?(?:kling-video-v4|ep-vbgrgxps)$/i.test(model);
+  const isTencentVega = /^(?:tencent\/)?(?:wand-vega-video-1\.5-pro|ep-ai4g9eov)$/i.test(model);
   if (isWan3 && supplied.duration !== undefined && (!Number.isInteger(Number(supplied.duration)) || Number(supplied.duration) < 2 || Number(supplied.duration) > 30)) throw new Error('Wan 3.0 duration must be 2–30 seconds');
+  if (isTencentKling4 && supplied.duration !== undefined && (!Number.isInteger(Number(supplied.duration)) || Number(supplied.duration) < 3 || Number(supplied.duration) > 30)) throw new Error('Kling 4.0 duration must be 3–30 seconds');
+  if (isTencentVega && supplied.duration !== undefined && (!Number.isInteger(Number(supplied.duration)) || Number(supplied.duration) < 4 || Number(supplied.duration) > 30)) throw new Error('Wand Vega 1.5 Pro duration must be 4–30 seconds');
   const isSeedance20 = /seedance-v?2[.-]0/i.test(model);
   const taskType = supplied.omniReferenceTaskType;
   const isExtend = taskType === 'extend';

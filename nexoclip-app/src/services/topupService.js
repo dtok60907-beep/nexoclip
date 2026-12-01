@@ -60,6 +60,9 @@ export function createTopupService({ pool = getPool(), gateway = meldapayClient,
   // webhook body, so a forged or replayed notification cannot add credits.
   async function settleByTxnId(txnId, providerKey = PROVIDER_KEY) {
     if (!txnId) throw serviceError('txn_id is required', 400, 'INVALID_TOPUP');
+    const existing = await repository.findTopupByTxnId(pool, providerKey, txnId);
+    if (!existing) throw serviceError('Top-up not found', 404, 'TOPUP_NOT_FOUND');
+    if (existing.status !== 'pending') return existing;
     const remote = await (providerKey === 'pakasir' ? pakasirClient : gateway).getTransactionStatus(txnId);
 
     return withTransaction(async (client) => {

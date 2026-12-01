@@ -106,3 +106,13 @@ test('a delete that fails after removing the BytePlus copy marks its trust as mi
   await assert.rejects(run(untrusted), error => error.code === 'CANVAS_REFERENCE_CLEANUP_INCOMPLETE');
   assert.equal(untrusted.calls.some(c => c.text?.includes("SET status = 'failed'")), false);
 });
+
+test('removes cached Tencent Vega material when its workspace asset is deleted', async () => {
+  const f = fixture({ link: false, links: [{
+    id: 'asset-1', workspace_id: 'workspace-1', storage_key: 'workspace-1/a.png', tencent_provider_asset_id: 'vega-material-1',
+  }] });
+  const tencentVideoClient = { async deleteMaterial(id) { f.calls.push({ text: 'TENCENT', id }); } };
+  await run(f, { tencentVideoClient });
+  assert.ok(f.calls.find(call => call.text === 'TENCENT' && call.id === 'vega-material-1'));
+  assert.ok(f.calls.find(call => call.text?.startsWith('DELETE FROM tencent_vega_materials')));
+});

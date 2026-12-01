@@ -21,6 +21,7 @@ import {
   Folder,
   Image as ImageIcon,
   Layers,
+  LayoutGrid,
   Lightbulb,
   Link2,
   Loader2,
@@ -62,18 +63,18 @@ const DEFAULT_AUTO_LLM = 'dola-seed-2-1-turbo-260628';
 const DEFAULT_AUTO_VIDEO = 'seedance-2.5';
 
 const LLM_MODEL_OPTIONS = [
-  { id: 'dola-seed-2-1-turbo-260628', label: 'Seed 2.1 Turbo', badge: 'Auto', desc: 'Cepat, tajam & hemat — default rekomendasi.' },
-  { id: 'anthropic/claude-sonnet-4', label: 'Claude Sonnet 4', badge: 'Strategy', desc: 'Copywriting & creative strategy mendalam.' },
-  { id: 'openai/gpt-4o', label: 'GPT-4o', badge: 'Balanced', desc: 'Seimbang untuk riset & ide campaign.' },
-  { id: 'google/gemini-2.5-pro', label: 'Gemini 2.5 Pro', badge: 'Research', desc: 'Analisis panjang & multi-dokumen.' },
+  { id: 'dola-seed-2-1-turbo-260628', label: 'Seed 2.1 Turbo', badge: 'Auto', desc: 'Cepat, tajam & hemat — default rekomendasi (BytePlus).' },
+  { id: 'kimi-k3.1-pro', label: 'Kimi K3.1 Pro', badge: 'Strategy', desc: 'Copywriting & creative strategy mendalam (TokenHub).' },
+  { id: 'hy4', label: 'Hunyuan 4.0', badge: 'Balanced', desc: 'Seimbang untuk riset & ide campaign (TokenHub).' },
+  { id: 'glm-5.3', label: 'GLM-5.3', badge: 'Research', desc: 'Analisis panjang & multi-dokumen (TokenHub).' },
 ];
 
 const VIDEO_MODEL_OPTIONS = [
-  { id: 'seedance-2.5', label: 'Seedance 2.5', badge: 'Auto', desc: 'Default terbaik untuk ad video & motion.' },
-  { id: 'seedance-2.0-pro', label: 'Seedance 2.0 Pro', badge: 'Cinematic', desc: 'Multi-shot konsisten & lip-sync.' },
-  { id: 'kling-3.0-pro', label: 'Kling 3.0 Pro', badge: 'Realism', desc: 'Gerakan natural & product showcase.' },
-  { id: 'veo-3', label: 'Veo 3', badge: 'Audio+Video', desc: 'Video dengan native sound effects.' },
-  { id: 'wan-2.6', label: 'Wan 2.6', badge: 'Fast', desc: 'Draft cepat & eksperimen angle.' },
+  { id: 'seedance-2.5', label: 'Seedance 2.5', badge: 'Auto', desc: 'Default terbaik untuk ad video & motion (BytePlus).' },
+  { id: 'kling-video-v4', label: 'Kling 4.0', badge: 'Realism', desc: 'Gerakan natural & product showcase hingga 30s (Tencent).' },
+  { id: 'wand-vega-video-1.5-pro', label: 'Wand Vega 1.5 Pro', badge: 'UGC 30s', desc: 'UGC natural & lip-sync presisi hingga 30s (Tencent).' },
+  { id: 'w3.0-video', label: 'Wan 3.0', badge: 'Fast', desc: 'Draft cepat & eksperimen angle (MuleRouter).' },
+  { id: 'seedance-2.0', label: 'Seedance 2.0', badge: 'Cinematic', desc: 'Multi-shot konsisten & lip-sync (BytePlus).' },
 ];
 
 const QUICK_ACTIONS = [
@@ -82,7 +83,7 @@ const QUICK_ACTIONS = [
     label: 'UGC Testimonial',
     icon: UserCheck,
     prompt:
-      'Create a 30-second natural smartphone UGC testimonial ad concept for my brand product — complete with 0–3s hook, pain point, storyboard, pre-production visual pack, and Canvas-ready Seedance 2.5 prompt.',
+      'Create a 30-second natural smartphone UGC testimonial ad concept for my brand product — complete with 0–3s hook, pain point, storyboard, pre-production visual pack, and Canvas-ready director video prompt.',
   },
   {
     id: 'launch-video',
@@ -212,10 +213,40 @@ const INTEGRATE_CHANNELS = [
   { id: 'google-sheets', label: 'Google Sheets' },
 ];
 
+const MODEL_PREFS_STORAGE_KEY = 'nexoclip_marketing_model_prefs';
+
+function readSavedModelPrefs() {
+  if (typeof window === 'undefined') {
+    return { settingsMode: 'auto', llmModel: DEFAULT_AUTO_LLM, videoModel: DEFAULT_AUTO_VIDEO };
+  }
+  try {
+    const raw = window.localStorage.getItem(MODEL_PREFS_STORAGE_KEY);
+    if (!raw) return { settingsMode: 'auto', llmModel: DEFAULT_AUTO_LLM, videoModel: DEFAULT_AUTO_VIDEO };
+    const parsed = JSON.parse(raw);
+    const validLlm = LLM_MODEL_OPTIONS.some((o) => o.id === parsed?.llmModel) ? parsed.llmModel : DEFAULT_AUTO_LLM;
+    const validVideo = VIDEO_MODEL_OPTIONS.some((o) => o.id === parsed?.videoModel) ? parsed.videoModel : DEFAULT_AUTO_VIDEO;
+    const mode = parsed?.settingsMode === 'advanced' ? 'advanced' : 'auto';
+    return { settingsMode: mode, llmModel: validLlm, videoModel: validVideo };
+  } catch {
+    return { settingsMode: 'auto', llmModel: DEFAULT_AUTO_LLM, videoModel: DEFAULT_AUTO_VIDEO };
+  }
+}
+
+function saveModelPrefs(prefs) {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(MODEL_PREFS_STORAGE_KEY, JSON.stringify(prefs));
+  } catch {}
+}
+
 function getWorkspaceId() {
   if (typeof window === 'undefined') return '';
   try {
-    return window.sessionStorage.getItem('nexoclip_workspace_id') || '';
+    return (
+      window.sessionStorage.getItem('nexoclip_workspace_id') ||
+      window.localStorage.getItem('nexoclip_workspace_id') ||
+      ''
+    );
   } catch {
     return '';
   }
@@ -229,15 +260,101 @@ function activeThreadStorageKey() {
 function saveActiveThreadId(id) {
   if (typeof window === 'undefined') return;
   try {
-    if (id) window.sessionStorage.setItem(activeThreadStorageKey(), id);
-    else window.sessionStorage.removeItem(activeThreadStorageKey());
+    const key = activeThreadStorageKey();
+    if (id) {
+      window.sessionStorage.setItem(key, id);
+      window.localStorage.setItem(key, id);
+      window.localStorage.setItem('nexoclip_marketing_active_thread', id);
+    } else {
+      window.sessionStorage.removeItem(key);
+      window.localStorage.removeItem(key);
+      window.localStorage.removeItem('nexoclip_marketing_active_thread');
+    }
   } catch {}
 }
 
 function readSavedThreadId() {
   if (typeof window === 'undefined') return null;
   try {
-    return window.sessionStorage.getItem(activeThreadStorageKey()) || null;
+    const key = activeThreadStorageKey();
+    return (
+      window.sessionStorage.getItem(key) ||
+      window.localStorage.getItem(key) ||
+      window.localStorage.getItem('nexoclip_marketing_active_thread') ||
+      null
+    );
+  } catch {
+    return null;
+  }
+}
+
+function isServerThreadRunning(thread) {
+  if (!thread || thread.status !== 'running') return false;
+  const updatedMs = Date.parse(thread.updated_at || '');
+  if (!Number.isFinite(updatedMs)) return true;
+  return Date.now() - updatedMs < 5 * 60 * 1000;
+}
+
+function saveThreadCanvasProjectId(threadId, projectId) {
+  if (typeof window === 'undefined' || !threadId) return;
+  try {
+    const key = `nexoclip_marketing_canvas_project:${threadId}`;
+    if (projectId) window.localStorage.setItem(key, projectId);
+    else window.localStorage.removeItem(key);
+  } catch {}
+}
+
+function readThreadCanvasProjectId(threadId) {
+  if (typeof window === 'undefined' || !threadId) return null;
+  try {
+    return window.localStorage.getItem(`nexoclip_marketing_canvas_project:${threadId}`) || null;
+  } catch {
+    return null;
+  }
+}
+
+async function fetchLiveCanvasSnapshot(projectId) {
+  if (!projectId || typeof window === 'undefined') return null;
+  try {
+    const [canvasRes, foldersRes] = await Promise.all([
+      fetch(`/canvas/api/projects/${encodeURIComponent(projectId)}/canvas`, {
+        credentials: 'include',
+        cache: 'no-store',
+        signal: AbortSignal.timeout(3500),
+      }),
+      fetch(`/canvas/api/folders?projectId=${encodeURIComponent(projectId)}`, {
+        credentials: 'include',
+        cache: 'no-store',
+        signal: AbortSignal.timeout(3500),
+      }),
+    ]);
+    if (!canvasRes.ok) return null;
+    const canvasData = await canvasRes.json().catch(() => null);
+    const foldersData = foldersRes.ok ? await foldersRes.json().catch(() => []) : [];
+    const nodes = Array.isArray(canvasData?.nodes) ? canvasData.nodes : [];
+    const folders = (Array.isArray(foldersData) ? foldersData : []).map((f) => ({
+      id: f.id,
+      name: f.name,
+      type: f.type,
+      assetCount: Array.isArray(f.assets) ? f.assets.length : 0,
+    }));
+    const promptNodes = nodes
+      .filter((n) => n?.type === 'prompt')
+      .map((n) => ({
+        id: n.id,
+        label: n.data?.label || 'Prompt',
+        text: String(n.data?.text || '').slice(0, 600),
+      }));
+    const videoNodes = nodes
+      .filter((n) => n?.type === 'videoGen')
+      .map((n) => ({
+        id: n.id,
+        label: n.data?.label || 'Video',
+        modelId: n.data?.modelId || '',
+        duration: n.data?.duration || '',
+        outputUrl: n.data?.outputUrl || null,
+      }));
+    return { projectId, folders, promptNodes, videoNodes };
   } catch {
     return null;
   }
@@ -261,8 +378,11 @@ async function mApi(path, options = {}) {
   return payload;
 }
 
-function ActivityTrace({ steps = [], defaultOpen = false }) {
+function ActivityTrace({ steps: history = [], defaultOpen = false }) {
   const [open, setOpen] = useState(defaultOpen);
+  const steps = history.filter((s) => s?.label && s.tool !== 'skills'
+    && !['rename_session', 'remember_brand_preference', 'ask_clarifying_questions'].includes(s.tool)
+    && s.label !== 'Reading My Brand, Products & Brand Memory');
   if (!steps.length) return null;
   const activeStep = steps.find((s) => s.status === 'running');
   const isRunning = Boolean(activeStep);
@@ -271,6 +391,7 @@ function ActivityTrace({ steps = [], defaultOpen = false }) {
     <div className="mb-3">
       <button
         type="button"
+        aria-expanded={open || isRunning}
         onClick={() => setOpen((v) => !v)}
         className="inline-flex items-center gap-1.5 rounded-lg py-0.5 text-[12px] font-medium text-[#7A7D8F] transition hover:text-[#282A35]"
       >
@@ -280,7 +401,7 @@ function ActivityTrace({ steps = [], defaultOpen = false }) {
           <CheckCircle2 className="h-3.5 w-3.5 text-[#8C8FA1]" />
         )}
         <span>
-          {isRunning ? activeStep.label : `Worked · ${steps.length} ${steps.length === 1 ? 'step' : 'steps'}`}
+          {(activeStep || steps[steps.length - 1]).label}
         </span>
         <ChevronRight
           className={`h-3 w-3 opacity-70 transition-transform ${open || isRunning ? 'rotate-90' : ''}`}
@@ -405,15 +526,31 @@ export default function CreativeMarketingApp({ initialBrief = '', onHeroChange =
   const [artifactsExpanded, setArtifactsExpanded] = useState(true);
   const [activeThreadId, setActiveThreadId] = useState(null);
   const [messages, setMessages] = useState([]);
-  const [liveSteps, setLiveSteps] = useState([]);
-  const [running, setRunning] = useState(false);
+  const [liveStepsByThread, setLiveStepsByThread] = useState({});
+  const [runningByThread, setRunningByThread] = useState({});
+  const [optimisticMsgsByThread, setOptimisticMsgsByThread] = useState({});
+  const activeThreadIdRef = useRef(null);
+  activeThreadIdRef.current = activeThreadId;
+  const optimisticMsgsRef = useRef(optimisticMsgsByThread);
+  optimisticMsgsRef.current = optimisticMsgsByThread;
 
-  // Composer controls
+  const currentThreadKey = activeThreadId || '__new__';
+  const running = Boolean(runningByThread[currentThreadKey]);
+  const liveSteps = liveStepsByThread[currentThreadKey] || [];
+
+  // Composer controls (persisted in localStorage so Kling 4.0 / Wand Vega never resets on chat start or refresh)
   const [input, setInput] = useState('');
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [settingsMode, setSettingsMode] = useState('auto'); // 'auto' | 'advanced'
-  const [llmModel, setLlmModel] = useState(DEFAULT_AUTO_LLM);
-  const [videoModel, setVideoModel] = useState(DEFAULT_AUTO_VIDEO);
+  const [settingsMode, setSettingsMode] = useState(() => readSavedModelPrefs().settingsMode); // 'auto' | 'advanced'
+  const [llmModel, setLlmModel] = useState(() => readSavedModelPrefs().llmModel);
+  const [videoModel, setVideoModel] = useState(() => readSavedModelPrefs().videoModel);
+  useEffect(() => {
+    saveModelPrefs({ settingsMode, llmModel, videoModel });
+  }, [settingsMode, llmModel, videoModel]);
+  const activeVideoOptionLabel = useMemo(() => {
+    const match = VIDEO_MODEL_OPTIONS.find((o) => o.id === videoModel);
+    return match?.label || 'Advanced';
+  }, [videoModel]);
   const [brandEnabled, setBrandEnabled] = useState(true);
   const [brandFullExplicit, setBrandFullExplicit] = useState(false);
   const [selectedProductIds, setSelectedProductIds] = useState([]);
@@ -427,19 +564,29 @@ export default function CreativeMarketingApp({ initialBrief = '', onHeroChange =
   const [loadingAssets, setLoadingAssets] = useState(false);
   const [assetSearch, setAssetSearch] = useState('');
   const [attachments, setAttachments] = useState([]); // [{ id, name, kind, url, previewUrl, textSnippet, source }]
+  const [uploadingAttachment, setUploadingAttachment] = useState(false);
   const [integrateBannerDismissed, setIntegrateBannerDismissed] = useState(false);
 
-  // Right persistent artifact panel
+  // Right persistent artifact panel + Realtime Split-View Live Canvas
   const [panel, setPanel] = useState(null);
   const [openingDeliverableId, setOpeningDeliverableId] = useState(null);
+  const [activeCanvasProjectId, setActiveCanvasProjectId] = useState(null);
+  const [splitCanvasOpen, setSplitCanvasOpen] = useState(false);
+  const [canvasPanePct, setCanvasPanePct] = useState(54);
+  const [draggingSplit, setDraggingSplit] = useState(false);
+  const [syncingLiveCanvas, setSyncingLiveCanvas] = useState(false);
 
   const chatEndRef = useRef(null);
   const composerRef = useRef(null);
   const fileInputRef = useRef(null);
   const mentionStoreRef = useRef(new Map());
   const initialBriefConsumed = useRef(false);
+  const localStreamThreadsRef = useRef(new Set());
+  const canvasFrameRef = useRef(null);
+  const activeCanvasProjectIdRef = useRef(null);
+  activeCanvasProjectIdRef.current = activeCanvasProjectId;
 
-  const isHero = messages.length === 0 && !running;
+  const isHero = !activeThreadId && messages.length === 0 && !running;
   useEffect(() => {
     onHeroChange?.(isHero);
   }, [isHero, onHeroChange]);
@@ -453,7 +600,17 @@ export default function CreativeMarketingApp({ initialBrief = '', onHeroChange =
       setMemories(data.memories || []);
       setIntegrations(data.integrations || []);
       setCapabilities(data.capabilities || {});
-      setThreads(data.threads || []);
+      const list = data.threads || [];
+      setThreads(list);
+      setRunningByThread((prev) => {
+        const next = { ...prev };
+        for (const t of list) {
+          if (localStreamThreadsRef.current.has(t.id)) continue;
+          if (isServerThreadRunning(t)) next[t.id] = true;
+          else delete next[t.id];
+        }
+        return next;
+      });
       setCampaigns(data.campaigns || []);
       setArtifacts(data.artifacts || []);
       setRoutines(data.routines || []);
@@ -482,32 +639,98 @@ export default function CreativeMarketingApp({ initialBrief = '', onHeroChange =
     chatEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
   }, [messages.length, liveSteps.length]);
 
+  const applyServerThreadPayload = useCallback((threadId, data) => {
+    if (activeThreadIdRef.current !== threadId) return;
+    const t = data?.thread;
+    if (!t) return;
+    const serverMessages = Array.isArray(t.messages_json) ? t.messages_json : [];
+    const pendingOpt = optimisticMsgsRef.current[threadId] || [];
+    const hasLocalStream = localStreamThreadsRef.current.has(threadId);
+    // Avoid duplicating optimistic user message once persisted in serverMessages
+    const dedupedOpt = pendingOpt.filter(
+      (opt) => !serverMessages.some((sm) => sm.role === opt.role && sm.content === opt.content),
+    );
+    setMessages(dedupedOpt.length ? [...serverMessages, ...dedupedOpt] : serverMessages);
+    setBrandEnabled(t.brand_context_enabled ?? true);
+    setSelectedProductIds(Array.isArray(t.selected_product_ids) ? t.selected_product_ids : []);
+    if (data.campaign?.id) {
+      setCampaignsById((prev) => ({ ...prev, [data.campaign.id]: data.campaign }));
+    }
+    if (Array.isArray(data.artifacts) && data.artifacts.length) {
+      setArtifacts((prev) => {
+        const map = new Map(prev.map((a) => [a.id, a]));
+        for (const a of data.artifacts) map.set(a.id, a);
+        return Array.from(map.values());
+      });
+    }
+    if (!hasLocalStream) {
+      if (isServerThreadRunning(t)) {
+        setRunningByThread((prev) => (prev[threadId] ? prev : { ...prev, [threadId]: true }));
+        const serverSteps = Array.isArray(t.activity_json) ? t.activity_json : [];
+        setLiveStepsByThread((prev) => ({ ...prev, [threadId]: serverSteps }));
+      } else {
+        setRunningByThread((prev) => {
+          if (!prev[threadId]) return prev;
+          const next = { ...prev };
+          delete next[threadId];
+          return next;
+        });
+        setLiveStepsByThread((prev) => {
+          if (!prev[threadId]) return prev;
+          const next = { ...prev };
+          delete next[threadId];
+          return next;
+        });
+        setThreads((prev) => prev.map((item) => (item.id === threadId ? { ...item, title: t.title || item.title, status: t.status || 'idle' } : item)));
+      }
+    }
+  }, []);
+
   const openThread = useCallback(async (threadId) => {
     setActiveThreadId(threadId);
+    activeThreadIdRef.current = threadId;
     saveActiveThreadId(threadId);
-    setLiveSteps([]);
+    // Strict per-thread Canvas isolation: never keep previous chat's Canvas project active
+    const scopedPid = readThreadCanvasProjectId(threadId) || null;
+    activeCanvasProjectIdRef.current = scopedPid;
+    setActiveCanvasProjectId(scopedPid);
+    if (!scopedPid) setSplitCanvasOpen(false);
     setError('');
     try {
       const data = await mApi(`/threads/${threadId}`);
-      const t = data.thread;
-      setMessages(Array.isArray(t.messages_json) ? t.messages_json : []);
-      setBrandEnabled(t.brand_context_enabled ?? true);
-      setSelectedProductIds(Array.isArray(t.selected_product_ids) ? t.selected_product_ids : []);
-      if (data.campaign?.id) {
-        setCampaignsById((prev) => ({ ...prev, [data.campaign.id]: data.campaign }));
-      }
-      if (Array.isArray(data.artifacts) && data.artifacts.length) {
-        setArtifacts((prev) => {
-          const map = new Map(prev.map((a) => [a.id, a]));
-          for (const a of data.artifacts) map.set(a.id, a);
-          return Array.from(map.values());
-        });
-      }
+      applyServerThreadPayload(threadId, data);
       setPanel(null);
     } catch (err) {
-      setError(err.message);
+      if (activeThreadIdRef.current === threadId) setError(err.message);
     }
-  }, []);
+  }, [applyServerThreadPayload]);
+
+  // Realtime reconnect poller: if user refreshed mid-run (no local SSE stream), poll DB for live steps & final reply
+  const isActiveThreadPolling = Boolean(
+    activeThreadId && runningByThread[activeThreadId] && !localStreamThreadsRef.current.has(activeThreadId),
+  );
+  useEffect(() => {
+    if (!isActiveThreadPolling || !activeThreadId) return undefined;
+    let cancelled = false;
+    const tid = activeThreadId;
+    const poll = async () => {
+      try {
+        const data = await mApi(`/threads/${tid}`);
+        if (cancelled) return;
+        applyServerThreadPayload(tid, data);
+        if (!isServerThreadRunning(data?.thread)) {
+          refreshBootstrap();
+        }
+      } catch {
+        // transient poll error — keep retrying
+      }
+    };
+    const timer = setInterval(poll, 1800);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [isActiveThreadPolling, activeThreadId, applyServerThreadPayload, refreshBootstrap]);
 
   const restoredOnceRef = useRef(false);
   useEffect(() => {
@@ -521,13 +744,63 @@ export default function CreativeMarketingApp({ initialBrief = '', onHeroChange =
 
   const startNewSession = useCallback(() => {
     setActiveThreadId(null);
+    activeThreadIdRef.current = null;
     saveActiveThreadId(null);
+    activeCanvasProjectIdRef.current = null;
+    setActiveCanvasProjectId(null);
+    setSplitCanvasOpen(false);
     setMessages([]);
-    setLiveSteps([]);
     setPanel(null);
     setError('');
     setTimeout(() => composerRef.current?.focus(), 30);
   }, []);
+
+  // Auto-hydrate linked Canvas project ID when switching threads or loading messages
+  useEffect(() => {
+    if (!activeThreadId) return;
+    let foundPid = readThreadCanvasProjectId(activeThreadId);
+    if (!foundPid) {
+      for (let i = messages.length - 1; i >= 0; i -= 1) {
+        const refs = messages[i]?.approvalRefs;
+        if (!Array.isArray(refs)) continue;
+        for (const r of refs) {
+          const pid = r?.result_json?.canvasProjectId || r?.payload_json?.canvasProjectId;
+          if (pid) {
+            foundPid = pid;
+            break;
+          }
+        }
+        if (foundPid) break;
+      }
+    }
+    setActiveCanvasProjectId(foundPid || null);
+    if (foundPid) saveThreadCanvasProjectId(activeThreadId, foundPid);
+  }, [activeThreadId, messages]);
+
+  const pushSeedToLiveCanvas = useCallback(
+    async (approval) => {
+      if (!approval?.id) return null;
+      const selectedVideo =
+        settingsMode === 'advanced'
+          ? videoModel
+          : approval?.result_json?.videoModel || approval?.payload_json?.videoModel || '';
+      const seedQs = selectedVideo ? `?videoModel=${encodeURIComponent(selectedVideo)}` : '';
+      const { seed } = await mApi(`/approvals/${approval.id}/canvas-seed${seedQs}`);
+      const wsId = getWorkspaceId();
+      const post = () => {
+        try {
+          canvasFrameRef.current?.contentWindow?.postMessage(
+            { type: 'nexoclip:marketing-sync', seed, workspaceId: wsId },
+            window.location.origin,
+          );
+        } catch {}
+      };
+      post();
+      setTimeout(post, 450);
+      return seed;
+    },
+    [settingsMode, videoModel],
+  );
 
   const openCampaignById = useCallback(async (campaignId) => {
     try {
@@ -553,7 +826,7 @@ export default function CreativeMarketingApp({ initialBrief = '', onHeroChange =
       const currentContextRefs = inlineEntries.filter((e) => e.kind === 'context');
       const currentAttachments = inlineEntries.filter((e) => e.kind === 'attachment');
 
-      if ((!baseText && currentAttachments.length === 0 && currentContextRefs.length === 0) || running) return;
+      if ((!baseText && currentAttachments.length === 0 && currentContextRefs.length === 0) || running || uploadingAttachment) return;
 
       const effectiveBrandEnabled = hasInlineFullBrand
         ? true
@@ -580,8 +853,9 @@ export default function CreativeMarketingApp({ initialBrief = '', onHeroChange =
       setInlineBrandMentioned(false);
       composerRef.current?.clear?.();
       setError('');
-      setRunning(true);
-      setLiveSteps([]);
+      const initialKey = activeThreadId || '__new__';
+      setRunningByThread((prev) => ({ ...prev, [initialKey]: true }));
+      setLiveStepsByThread((prev) => ({ ...prev, [initialKey]: [] }));
       setContextMenuOpen(false);
       setActiveSubmenu(null);
       setSettingsOpen(false);
@@ -607,8 +881,8 @@ export default function CreativeMarketingApp({ initialBrief = '', onHeroChange =
       const currentSkillId = activeSkillId;
       setActiveSkillId(null);
 
+      let tid = activeThreadId;
       try {
-        let tid = activeThreadId;
         if (!tid) {
           const created = await mApi('/threads', {
             method: 'POST',
@@ -620,10 +894,28 @@ export default function CreativeMarketingApp({ initialBrief = '', onHeroChange =
             }),
           });
           tid = created.thread.id;
-          setActiveThreadId(tid);
-          saveActiveThreadId(tid);
+          setRunningByThread((prev) => {
+            const next = { ...prev, [tid]: true };
+            delete next.__new__;
+            return next;
+          });
+          setLiveStepsByThread((prev) => {
+            const next = { ...prev, [tid]: prev.__new__ || [] };
+            delete next.__new__;
+            return next;
+          });
           setThreads((prev) => [created.thread, ...prev]);
+          if (activeThreadIdRef.current === null) {
+            setActiveThreadId(tid);
+            activeThreadIdRef.current = tid;
+            saveActiveThreadId(tid);
+          }
         }
+
+        setOptimisticMsgsByThread((prev) => ({
+          ...prev,
+          [tid]: [...(prev[tid] || []), optimisticUserMsg],
+        }));
 
         const mergedProductIds = [
           ...new Set([
@@ -632,6 +924,9 @@ export default function CreativeMarketingApp({ initialBrief = '', onHeroChange =
           ]),
         ];
         const wsId = getWorkspaceId();
+        const linkedCanvasPid = activeCanvasProjectIdRef.current || readThreadCanvasProjectId(tid);
+        const canvasSnapshot = linkedCanvasPid ? await fetchLiveCanvasSnapshot(linkedCanvasPid) : null;
+        localStreamThreadsRef.current.add(tid);
         const res = await fetch(`/api/marketing/threads/${tid}/message`, {
           method: 'POST',
           credentials: 'include',
@@ -648,6 +943,7 @@ export default function CreativeMarketingApp({ initialBrief = '', onHeroChange =
             llmModel: activeLlm,
             videoModel: activeVideo,
             skillId: currentSkillId,
+            ...(canvasSnapshot ? { canvasSnapshot } : {}),
           }),
         });
 
@@ -676,14 +972,13 @@ export default function CreativeMarketingApp({ initialBrief = '', onHeroChange =
               continue;
             }
             if (ev.type === 'step' && ev.step) {
-              setLiveSteps((prev) => {
-                const i = prev.findIndex((s) => s.id === ev.step.id);
-                if (i >= 0) {
-                  const next = [...prev];
-                  next[i] = { ...next[i], ...ev.step };
-                  return next;
-                }
-                return [...prev, ev.step];
+              setLiveStepsByThread((prev) => {
+                const cur = prev[tid] || [];
+                const i = cur.findIndex((s) => s.id === ev.step.id);
+                const nextSteps = i >= 0
+                  ? cur.map((s, k) => (k === i ? { ...s, ...ev.step } : s))
+                  : [...cur, ev.step];
+                return { ...prev, [tid]: nextSteps };
               });
             } else if (ev.type === 'title' && ev.title) {
               setThreads((prev) => prev.map((t) => (t.id === tid ? { ...t, title: ev.title } : t)));
@@ -696,48 +991,112 @@ export default function CreativeMarketingApp({ initialBrief = '', onHeroChange =
               setMemories((prev) => [ev.memory, ...prev.filter((m) => m.id !== ev.memory.id)]);
             } else if (ev.type === 'routine' && ev.routine) {
               setRoutines((prev) => [ev.routine, ...prev.filter((r) => r.id !== ev.routine.id)]);
+            } else if (ev.type === 'approval' && ev.approval) {
+              if (activeCanvasProjectIdRef.current && ev.approval.action_type === 'generate_video') {
+                void pushSeedToLiveCanvas(ev.approval);
+              }
             } else if (ev.type === 'brand_updated') {
               refreshBootstrap();
             } else if (ev.type === 'done' && ev.result) {
-              setMessages(ev.result.messages || []);
-              setLiveSteps([]);
+              setOptimisticMsgsByThread((prev) => {
+                const next = { ...prev };
+                delete next[tid];
+                return next;
+              });
+              setLiveStepsByThread((prev) => {
+                const next = { ...prev };
+                delete next[tid];
+                return next;
+              });
+              if (activeThreadIdRef.current === tid) {
+                setMessages(ev.result.messages || []);
+              }
+              setThreads((prev) =>
+                prev.map((t) => (t.id === tid ? { ...t, title: ev.result.title || t.title, status: 'idle' } : t)),
+              );
             } else if (ev.type === 'error') {
               throw new Error(ev.error || 'Agent gagal memproses.');
             }
           }
         }
       } catch (err) {
-        setError(err.message || 'Gagal menjalankan agent.');
-        setLiveSteps([]);
+        if (!tid || activeThreadIdRef.current === tid) {
+          setError(err.message || 'Gagal menjalankan agent.');
+        }
+        const clearKey = tid || initialKey;
+        setLiveStepsByThread((prev) => {
+          const next = { ...prev };
+          delete next[clearKey];
+          return next;
+        });
+        if (tid) {
+          setOptimisticMsgsByThread((prev) => {
+            const next = { ...prev };
+            delete next[tid];
+            return next;
+          });
+        }
       } finally {
-        setRunning(false);
+        const doneKey = tid || initialKey;
+        if (tid) localStreamThreadsRef.current.delete(tid);
+        setRunningByThread((prev) => {
+          const next = { ...prev };
+          delete next[doneKey];
+          delete next.__new__;
+          return next;
+        });
       }
     },
-    [input, attachments, running, activeThreadId, settingsMode, llmModel, videoModel, activeSkillId, brandEnabled, selectedProductIds, selectedContextRefs, refreshBootstrap],
+    [input, attachments, running, uploadingAttachment, activeThreadId, settingsMode, llmModel, videoModel, activeSkillId, brandEnabled, selectedProductIds, selectedContextRefs, refreshBootstrap],
   );
 
-  const handlePollApprovalStatus = useCallback(async (approvalId) => {
-    try {
-      const { approval } = await mApi(`/approvals/${approvalId}/status`);
-      if (!approval) return;
-      setMessages((prev) =>
-        prev.map((m) =>
-          Array.isArray(m.approvalRefs)
-            ? {
-                ...m,
-                approvalRefs: m.approvalRefs.map((ref) => (ref.id === approval.id ? approval : ref)),
-              }
-            : m,
-        ),
-      );
-    } catch {
-      // silent transient poll retry
-    }
-  }, []);
+  const handlePollApprovalStatus = useCallback(
+    async (approvalId) => {
+      try {
+        const { approval } = await mApi(`/approvals/${approvalId}/status`);
+        if (!approval) return;
+        setMessages((prev) =>
+          prev.map((m) =>
+            Array.isArray(m.approvalRefs)
+              ? {
+                  ...m,
+                  approvalRefs: m.approvalRefs.map((ref) => (ref.id === approval.id ? approval : ref)),
+                }
+              : m,
+          ),
+        );
+        if (approval.status === 'completed' && activeCanvasProjectIdRef.current) {
+          void pushSeedToLiveCanvas(approval);
+        }
+      } catch {
+        // silent transient poll retry
+      }
+    },
+    [pushSeedToLiveCanvas],
+  );
 
   const handleDecideApproval = async (approvalId, decision) => {
     setDecidingApprovalId(approvalId);
     setError('');
+    let progressInterval;
+    let polling = false;
+    if (decision === 'approve') {
+      progressInterval = setInterval(async () => {
+        if (polling) return;
+        polling = true;
+        try {
+          const { approval } = await mApi(`/approvals/${approvalId}/status`);
+          if (approval) setMessages((prev) => prev.map((m) => Array.isArray(m.approvalRefs)
+            ? { ...m, approvalRefs: m.approvalRefs.map((ref) => ref.id === approval.id ? approval : ref) }
+            : m));
+          if (approval && ['completed', 'failed', 'rejected'].includes(approval.status)) clearInterval(progressInterval);
+        } catch {
+          // retry while the approval request is running
+        } finally {
+          polling = false;
+        }
+      }, 1800);
+    }
     try {
       const { approval } = await mApi(`/approvals/${approvalId}/decision`, {
         method: 'POST',
@@ -754,16 +1113,19 @@ export default function CreativeMarketingApp({ initialBrief = '', onHeroChange =
               : m,
           ),
         );
-        if (
-          approval.status === 'completed' &&
-          ['generate_brand_avatar', 'generate_scene_kit', 'update_brand'].includes(approval.action_type)
-        ) {
-          refreshBootstrap();
+        if (approval.status === 'completed') {
+          if (['generate_brand_avatar', 'generate_scene_kit', 'update_brand'].includes(approval.action_type)) {
+            refreshBootstrap();
+          }
+          if (activeCanvasProjectIdRef.current) {
+            void pushSeedToLiveCanvas(approval);
+          }
         }
       }
     } catch (err) {
       setError(err.message || 'Gagal memproses approval.');
     } finally {
+      clearInterval(progressInterval);
       setDecidingApprovalId(null);
     }
   };
@@ -807,33 +1169,111 @@ export default function CreativeMarketingApp({ initialBrief = '', onHeroChange =
     }
   };
 
-  const handleOpenApprovalInCanvas = async (approval) => {
+  const handleOpenApprovalInCanvas = async (approval, { openInNewTab = false } = {}) => {
     if (!approval?.id) return;
     setOpeningApprovalCanvasId(approval.id);
     setError('');
     try {
-      const { seed } = await mApi(`/approvals/${approval.id}/canvas-seed`);
-      const createRes = await fetch('/canvas/api/projects', {
-        method: 'POST',
-        credentials: 'include',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          name: seed.projectName || approval.title || 'AI Marketing Ad',
-          description: String(seed.briefNote || approval.description || '').slice(0, 300),
-          origin: 'canvas',
-        }),
-      });
-      const project = await createRes.json().catch(() => null);
-      if (!createRes.ok || !project?.id) {
-        throw new Error(project?.error || 'Gagal membuat project di AI Video Canvas.');
+      const selectedVideo =
+        settingsMode === 'advanced'
+          ? videoModel
+          : approval?.result_json?.videoModel || approval?.payload_json?.videoModel || '';
+      const seedQs = selectedVideo ? `?videoModel=${encodeURIComponent(selectedVideo)}` : '';
+      const { seed } = await mApi(`/approvals/${approval.id}/canvas-seed${seedQs}`);
+
+      const approvalThreadId = approval?.thread_id || activeThreadIdRef.current || null;
+      let targetProjectId =
+        approval?.result_json?.canvasProjectId ||
+        approval?.payload_json?.canvasProjectId ||
+        (approvalThreadId ? readThreadCanvasProjectId(approvalThreadId) : null);
+
+      if (targetProjectId) {
+        const checkRes = await fetch(`/canvas/api/projects/${encodeURIComponent(targetProjectId)}/canvas`, {
+          credentials: 'include',
+          cache: 'no-store',
+        }).catch(() => null);
+        if (!checkRes?.ok) targetProjectId = null;
       }
+
+      const isNewProject = !targetProjectId;
+      if (!targetProjectId) {
+        const createRes = await fetch('/canvas/api/projects', {
+          method: 'POST',
+          credentials: 'include',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            name: seed.projectName || approval.title || 'AI Marketing Ad',
+            description: String(seed.briefNote || approval.description || '').slice(0, 300),
+            origin: 'canvas',
+          }),
+        });
+        const project = await createRes.json().catch(() => null);
+        if (!createRes.ok || !project?.id) {
+          throw new Error(project?.error || 'Gagal membuat project di AI Video Canvas.');
+        }
+        targetProjectId = project.id;
+      }
+
+      // Persist canvasProjectId onto the approval & thread so future clicks reuse the exact same Canvas project!
+      if (approval?.result_json?.canvasProjectId !== targetProjectId) {
+        mApi(`/approvals/${approval.id}/canvas-project`, {
+          method: 'PATCH',
+          body: JSON.stringify({ canvasProjectId: targetProjectId }),
+        })
+          .then(({ approval: updated }) => {
+            if (!updated) return;
+            setMessages((prev) =>
+              prev.map((m) =>
+                Array.isArray(m.approvalRefs)
+                  ? { ...m, approvalRefs: m.approvalRefs.map((r) => (r.id === updated.id ? updated : r)) }
+                  : m,
+              ),
+            );
+          })
+          .catch(() => {});
+      }
+
+      if (approvalThreadId) {
+        saveThreadCanvasProjectId(approvalThreadId, targetProjectId);
+      }
+      if (!approvalThreadId || activeThreadIdRef.current === approvalThreadId) {
+        setActiveCanvasProjectId(targetProjectId);
+        activeCanvasProjectIdRef.current = targetProjectId;
+      }
+
+      if (isNewProject) {
+        try {
+          window.localStorage.setItem(`nexoclip_canvas_seed:${targetProjectId}`, JSON.stringify(seed));
+        } catch {}
+      }
+
       const wsId = getWorkspaceId();
-      const qs = new URLSearchParams({
-        project: project.id,
-        marketingApprovalSeed: approval.id,
-        ...(wsId ? { marketingWorkspace: wsId } : {}),
-      });
-      window.open(`/studio/canvas?${qs.toString()}`, '_blank', 'noopener,noreferrer');
+      if (openInNewTab) {
+        const qs = new URLSearchParams({
+          project: targetProjectId,
+          ...(isNewProject ? { marketingApprovalSeed: approval.id } : {}),
+          ...(selectedVideo ? { videoModel: selectedVideo } : {}),
+          ...(wsId ? { marketingWorkspace: wsId } : {}),
+        });
+        window.open(`/studio/canvas?${qs.toString()}`, '_blank', 'noopener,noreferrer');
+        return;
+      }
+
+      // Open Realtime Split-View Live Canvas right inside Marketing & push live sync!
+      setSplitCanvasOpen(true);
+      if (typeof window !== 'undefined' && window.innerWidth < 1440) {
+        setRailOpen(false);
+      }
+      const postSync = () => {
+        try {
+          canvasFrameRef.current?.contentWindow?.postMessage(
+            { type: 'nexoclip:marketing-sync', seed, workspaceId: wsId },
+            window.location.origin,
+          );
+        } catch {}
+      };
+      setTimeout(postSync, 280);
+      setTimeout(postSync, 1300);
     } catch (err) {
       setError(err.message || 'Gagal membuka di AI Video Canvas.');
     } finally {
@@ -841,15 +1281,88 @@ export default function CreativeMarketingApp({ initialBrief = '', onHeroChange =
     }
   };
 
+  const latestCanvasEligibleApproval = useMemo(() => {
+    for (let i = messages.length - 1; i >= 0; i -= 1) {
+      const refs = messages[i]?.approvalRefs;
+      if (!Array.isArray(refs)) continue;
+      for (let j = refs.length - 1; j >= 0; j -= 1) {
+        const r = refs[j];
+        if (!r) continue;
+        if (r.action_type === 'generate_video') return r;
+        if (['generate_scene_kit', 'generate_brand_avatar', 'generate_keyframe'].includes(r.action_type) && r.status === 'completed') {
+          return r;
+        }
+      }
+    }
+    return null;
+  }, [messages]);
+
+  const handleManualSyncLiveCanvas = async () => {
+    if (!latestCanvasEligibleApproval) return;
+    setSyncingLiveCanvas(true);
+    try {
+      await pushSeedToLiveCanvas(latestCanvasEligibleApproval);
+    } catch (err) {
+      setError(err.message || 'Gagal sinkronisasi ke Live Canvas.');
+    } finally {
+      setSyncingLiveCanvas(false);
+    }
+  };
+
+  const handleTidyLiveCanvas = () => {
+    try {
+      canvasFrameRef.current?.contentWindow?.postMessage(
+        { type: 'nexoclip:tidy-layout' },
+        window.location.origin,
+      );
+    } catch {}
+  };
+
+  const startSplitResize = (event) => {
+    event.preventDefault();
+    setDraggingSplit(true);
+    const onMove = (e) => {
+      const vw = window.innerWidth || 1440;
+      const rightWidth = vw - e.clientX;
+      const pct = Math.min(68, Math.max(36, Math.round((rightWidth / vw) * 100)));
+      setCanvasPanePct(pct);
+    };
+    const onUp = () => {
+      setDraggingSplit(false);
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      document.body.style.cursor = '';
+      document.body.style.userSelect = '';
+    };
+    document.body.style.cursor = 'col-resize';
+    document.body.style.userSelect = 'none';
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  };
+
   const handleOpenInCanvas = async (deliverable) => {
     setOpeningDeliverableId(deliverable.id);
     setError('');
     try {
+      const selectedVideo = settingsMode === 'auto' ? DEFAULT_AUTO_VIDEO : videoModel;
+      const wsId = getWorkspaceId();
+      const seedQs = selectedVideo ? `?videoModel=${encodeURIComponent(selectedVideo)}` : '';
+      const { seed } = await mApi(`/deliverables/${deliverable.id}/canvas-seed${seedQs}`);
+
       if (deliverable.canvas_project_id) {
-        window.open(`/studio/canvas?project=${encodeURIComponent(deliverable.canvas_project_id)}`, '_blank', 'noopener,noreferrer');
+        try {
+          window.localStorage.setItem(`nexoclip_canvas_seed:${deliverable.canvas_project_id}`, JSON.stringify(seed));
+        } catch {}
+        const qs = new URLSearchParams({
+          project: deliverable.canvas_project_id,
+          marketingSeed: deliverable.id,
+          ...(selectedVideo ? { videoModel: selectedVideo } : {}),
+          ...(wsId ? { marketingWorkspace: wsId } : {}),
+        });
+        window.open(`/studio/canvas?${qs.toString()}`, '_blank', 'noopener,noreferrer');
         return;
       }
-      const { seed } = await mApi(`/deliverables/${deliverable.id}/canvas-seed`);
+
       const createRes = await fetch('/canvas/api/projects', {
         method: 'POST',
         credentials: 'include',
@@ -864,6 +1377,9 @@ export default function CreativeMarketingApp({ initialBrief = '', onHeroChange =
       if (!createRes.ok || !project?.id) {
         throw new Error(project?.error || 'Gagal membuat project di AI Video Canvas.');
       }
+      try {
+        window.localStorage.setItem(`nexoclip_canvas_seed:${project.id}`, JSON.stringify(seed));
+      } catch {}
       const updated = await mApi(`/deliverables/${deliverable.id}`, {
         method: 'PATCH',
         body: JSON.stringify({
@@ -887,10 +1403,10 @@ export default function CreativeMarketingApp({ initialBrief = '', onHeroChange =
           };
         });
       }
-      const wsId = getWorkspaceId();
       const qs = new URLSearchParams({
         project: project.id,
         marketingSeed: deliverable.id,
+        ...(selectedVideo ? { videoModel: selectedVideo } : {}),
         ...(wsId ? { marketingWorkspace: wsId } : {}),
       });
       window.open(`/studio/canvas?${qs.toString()}`, '_blank', 'noopener,noreferrer');
@@ -1000,34 +1516,66 @@ export default function CreativeMarketingApp({ initialBrief = '', onHeroChange =
     setContextMenuOpen(false);
     setActiveSubmenu(null);
     setMentionMenu({ open: false, query: '', node: null, startOffset: 0, endOffset: 0 });
-    for (const file of files.slice(0, 6)) {
-      const mime = file.type || '';
-      const fileKind = mime.startsWith('image/')
-        ? 'image'
-        : mime.startsWith('video/')
-          ? 'video'
-          : mime.startsWith('audio/')
-            ? 'audio'
-            : 'file';
-      const previewUrl = fileKind === 'image' ? URL.createObjectURL(file) : '';
-      let textSnippet = '';
-      if (/\.(txt|md|csv|json)$/i.test(file.name) && file.size <= 200_000) {
-        try {
-          textSnippet = (await file.text()).slice(0, 1200).trim();
-        } catch {}
+    setError('');
+    const wsId = getWorkspaceId();
+    setUploadingAttachment(true);
+    try {
+      for (const file of files.slice(0, 6)) {
+        const mime = file.type || '';
+        const fileKind = mime.startsWith('image/')
+          ? 'image'
+          : mime.startsWith('video/')
+            ? 'video'
+            : mime.startsWith('audio/')
+              ? 'audio'
+              : 'file';
+        if (fileKind === 'video' && file.size > 30 * 1024 * 1024) {
+          setError(`Video "${file.name}" melebihi 30MB — kompres atau potong ≤30MB agar bisa ditonton langsung oleh Ad Agent.`);
+          continue;
+        }
+        const previewUrl = fileKind === 'image' ? URL.createObjectURL(file) : '';
+        let uploadedUrl = '';
+        if (fileKind === 'video' || fileKind === 'image') {
+          try {
+            const formData = new FormData();
+            formData.append('file', file);
+            const res = await fetch('/api/uploads', {
+              method: 'POST',
+              credentials: 'same-origin',
+              headers: wsId ? { 'x-workspace-id': wsId } : undefined,
+              body: formData,
+            });
+            const data = await res.json().catch(() => null);
+            if (!res.ok || !data?.url) {
+              throw new Error(data?.error || `Gagal upload ${file.name} (HTTP ${res.status})`);
+            }
+            uploadedUrl = data.url;
+          } catch (uploadErr) {
+            setError(uploadErr?.message || `Gagal meng-upload ${file.name}`);
+            continue;
+          }
+        }
+        let textSnippet = '';
+        if (/\.(txt|md|csv|json)$/i.test(file.name) && file.size <= 200_000) {
+          try {
+            textSnippet = (await file.text()).slice(0, 1200).trim();
+          } catch {}
+        }
+        const id = `local-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+        mentionStoreRef.current.set(id, {
+          id,
+          kind: 'attachment',
+          name: file.name,
+          fileKind,
+          url: uploadedUrl,
+          previewUrl: uploadedUrl && fileKind === 'image' ? uploadedUrl : previewUrl,
+          textSnippet,
+          source: 'local',
+        });
+        composerRef.current?.insertMention({ id, displayLabel: file.name, previewUrl });
       }
-      const id = `local-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-      mentionStoreRef.current.set(id, {
-        id,
-        kind: 'attachment',
-        name: file.name,
-        fileKind,
-        url: '',
-        previewUrl,
-        textSnippet,
-        source: 'local',
-      });
-      composerRef.current?.insertMention({ id, displayLabel: file.name, previewUrl });
+    } finally {
+      setUploadingAttachment(false);
     }
   };
 
@@ -1499,13 +2047,15 @@ export default function CreativeMarketingApp({ initialBrief = '', onHeroChange =
                 className={`inline-flex h-8 items-center gap-1.5 rounded-xl border px-2.5 text-[12px] font-medium transition ${
                   settingsOpen
                     ? 'border-[#D5D5E0] bg-[#F1F1F5] text-[#171821]'
-                    : 'border-[#E6E6F0] bg-white text-[#525568] hover:border-[#D5D5E0] hover:bg-[#F5F5F8] hover:text-[#171821]'
+                    : settingsMode === 'advanced'
+                      ? 'border-[#DDD6FE] bg-[#F5F3FF] text-[#5B45F2] hover:border-[#C4B5FD] hover:bg-[#EDE9FE]'
+                      : 'border-[#E6E6F0] bg-white text-[#525568] hover:border-[#D5D5E0] hover:bg-[#F5F5F8] hover:text-[#171821]'
                 }`}
                 title="Model Settings (Auto / Advanced)"
                 aria-expanded={settingsOpen}
               >
                 <SlidersHorizontal className="h-3.5 w-3.5" />
-                <span>{settingsMode === 'auto' ? 'Auto' : 'Advanced'}</span>
+                <span>{settingsMode === 'auto' ? 'Auto' : activeVideoOptionLabel}</span>
               </button>
 
               {settingsOpen && (
@@ -1633,12 +2183,12 @@ export default function CreativeMarketingApp({ initialBrief = '', onHeroChange =
 
               <button
                 type="button"
-                disabled={(!input.trim() && attachments.length === 0) || running}
+                disabled={(!input.trim() && attachments.length === 0) || running || uploadingAttachment}
                 onClick={() => sendMessage()}
                 className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#5B45F2] text-white shadow-sm shadow-[#5B45F2]/25 transition hover:bg-[#4934DC] disabled:opacity-40"
-                title="Kirim"
+                title={uploadingAttachment ? 'Mengupload media...' : 'Kirim'}
               >
-                {running ? <Loader2 className="h-4 w-4 animate-spin" /> : <ArrowUp className="h-4 w-4" />}
+                {running || uploadingAttachment ? <Loader2 className="h-4 w-4 animate-spin" /> : <ArrowUp className="h-4 w-4" />}
               </button>
             </div>
           </div>
@@ -1816,7 +2366,11 @@ export default function CreativeMarketingApp({ initialBrief = '', onHeroChange =
                           : 'text-[#4B4E5F] hover:bg-[#F4F4F8] hover:text-[#171821]'
                       }`}
                     >
-                      <MessageSquare size={13.5} strokeWidth={1.75} className="shrink-0 opacity-55" />
+                      {runningByThread[t.id] || isServerThreadRunning(t) ? (
+                        <Loader2 size={13.5} strokeWidth={2} className="shrink-0 animate-spin text-[#5B45F2]" />
+                      ) : (
+                        <MessageSquare size={13.5} strokeWidth={1.75} className="shrink-0 opacity-55" />
+                      )}
                       <span className="min-w-0 flex-1 truncate text-[12.5px]">{t.title}</span>
                       <button
                         type="button"
@@ -1881,6 +2435,34 @@ export default function CreativeMarketingApp({ initialBrief = '', onHeroChange =
           </div>
 
           <div className="flex items-center gap-2">
+            {(activeCanvasProjectId || latestCanvasEligibleApproval) && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (activeCanvasProjectId) {
+                    const next = !splitCanvasOpen;
+                    setSplitCanvasOpen(next);
+                    if (next && typeof window !== 'undefined' && window.innerWidth < 1440) {
+                      setRailOpen(false);
+                    }
+                  } else if (latestCanvasEligibleApproval) {
+                    void handleOpenApprovalInCanvas(latestCanvasEligibleApproval);
+                  }
+                }}
+                className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11.5px] font-semibold transition ${
+                  splitCanvasOpen
+                    ? 'border-[#5B45F2] bg-[#5B45F2] text-white shadow-xs'
+                    : 'border-[#DDD6FE] bg-[#F5F3FF] text-[#5B45F2] hover:bg-[#EDE9FE]'
+                }`}
+                title="Toggle Realtime Split-View AI Video Canvas"
+              >
+                {activeCanvasProjectId && (
+                  <span className={`h-1.5 w-1.5 rounded-full ${splitCanvasOpen ? 'bg-emerald-300' : 'bg-emerald-500'}`} />
+                )}
+                <Workflow className="h-3.5 w-3.5" />
+                <span>{splitCanvasOpen ? 'Hide Canvas' : 'Live Canvas'}</span>
+              </button>
+            )}
             <span
               className={`hidden items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium md:inline-flex ${
                 capabilities.scrapeAtlasReady
@@ -2049,7 +2631,7 @@ export default function CreativeMarketingApp({ initialBrief = '', onHeroChange =
                       steps={
                         liveSteps.length
                           ? liveSteps
-                          : [{ id: 'init', label: 'Menyiapkan AI Creative Marketing…', status: 'running' }]
+                          : [{ id: 'init', label: 'Sedang memproses…', status: 'running' }]
                       }
                     />
                   </div>
@@ -2065,6 +2647,86 @@ export default function CreativeMarketingApp({ initialBrief = '', onHeroChange =
           </>
         )}
       </main>
+
+      {/* REALTIME SPLIT-VIEW AI VIDEO CANVAS */}
+      {splitCanvasOpen && activeCanvasProjectId && (
+        <>
+          <div
+            onPointerDown={startSplitResize}
+            className="hidden w-1.5 shrink-0 cursor-col-resize items-center justify-center bg-[#EFEFF5] transition hover:bg-[#5B45F2]/30 lg:flex"
+            title="Geser untuk atur lebar Chat & Live Canvas"
+          >
+            <div className="h-8 w-0.5 rounded-full bg-[#C8C8DA]" />
+          </div>
+          <aside
+            style={{ width: typeof window !== 'undefined' && window.innerWidth >= 1024 ? `${canvasPanePct}%` : undefined }}
+            className="fixed inset-0 z-30 flex flex-col border-l border-[#E6E6F0] bg-[#0E0F14] lg:static lg:z-auto lg:h-full lg:shrink-0"
+          >
+            <div className="flex items-center justify-between gap-2 border-b border-white/10 bg-[#14151D] px-3 py-2 text-white">
+              <div className="flex min-w-0 items-center gap-2">
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold tracking-wide text-emerald-300 ring-1 ring-emerald-400/30">
+                  <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-400" />
+                  LIVE CANVAS
+                </span>
+                <span className="truncate text-[12px] font-medium text-white/80">
+                  Synced with Chat · Single Source of Truth
+                </span>
+              </div>
+              <div className="flex shrink-0 items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={handleTidyLiveCanvas}
+                  className="inline-flex items-center gap-1 rounded-lg bg-white/10 px-2.5 py-1 text-[11px] font-semibold text-white transition hover:bg-white/20"
+                  title="Rapihkan & sejajarkan susunan kartu di Canvas"
+                >
+                  <LayoutGrid className="h-3 w-3" />
+                  <span>Rapihkan</span>
+                </button>
+                {latestCanvasEligibleApproval && (
+                  <button
+                    type="button"
+                    disabled={syncingLiveCanvas}
+                    onClick={handleManualSyncLiveCanvas}
+                    className="inline-flex items-center gap-1 rounded-lg bg-white/10 px-2.5 py-1 text-[11px] font-semibold text-white transition hover:bg-white/20 disabled:opacity-50"
+                    title="Sinkronkan perubahan terbaru dari Chat ke Canvas"
+                  >
+                    {syncingLiveCanvas ? <Loader2 className="h-3 w-3 animate-spin" /> : <Repeat className="h-3 w-3" />}
+                    <span>Sync</span>
+                  </button>
+                )}
+                <a
+                  href={`/studio/canvas?project=${encodeURIComponent(activeCanvasProjectId)}${getWorkspaceId() ? `&marketingWorkspace=${encodeURIComponent(getWorkspaceId())}` : ''}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 rounded-lg bg-white/10 px-2.5 py-1 text-[11px] font-semibold text-white transition hover:bg-white/20"
+                  title="Buka AI Video Canvas di tab penuh"
+                >
+                  <span>Tab Penuh</span>
+                  <ExternalLink className="h-3 w-3" />
+                </a>
+                <button
+                  type="button"
+                  onClick={() => setSplitCanvasOpen(false)}
+                  className="inline-flex h-6 w-6 items-center justify-center rounded-lg bg-white/10 text-white/80 transition hover:bg-white/20 hover:text-white"
+                  title="Tutup Split View (project tetap tersimpan)"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </div>
+            <div className="relative flex-1 overflow-hidden bg-[#0E0F14]">
+              {draggingSplit && <div className="absolute inset-0 z-20" />}
+              <iframe
+                ref={canvasFrameRef}
+                title="AI Video Canvas Live Split View"
+                src={`/canvas/project/${encodeURIComponent(activeCanvasProjectId)}?embed=1${getWorkspaceId() ? `&marketingWorkspace=${encodeURIComponent(getWorkspaceId())}` : ''}`}
+                className="h-full w-full border-0"
+                allow="clipboard-read; clipboard-write; fullscreen"
+              />
+            </div>
+          </aside>
+        </>
+      )}
 
       {/* LIGHTWEIGHT SLIDE-OVER MODAL (only when explicitly opening Routines / Brand Memory / Campaign from sidebar) */}
       {panel && (

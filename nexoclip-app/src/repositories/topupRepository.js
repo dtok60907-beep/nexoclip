@@ -36,6 +36,14 @@ export async function listWorkspaceTopups(db, workspaceId, limit) {
   return result.rows;
 }
 
+export async function findTopupByTxnId(db, providerKey, txnId) {
+  const result = await db.query(
+    `SELECT ${topupColumns} FROM credit_topups WHERE provider_key = $1 AND provider_txn_id = $2`,
+    [providerKey, txnId],
+  );
+  return result.rows[0] || null;
+}
+
 export async function lockTopupByTxnId(client, providerKey, txnId) {
   const result = await client.query(
     `SELECT ${topupColumns} FROM credit_topups

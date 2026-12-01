@@ -32,6 +32,7 @@ export async function POST(request, { params }) {
   const llmModel = typeof body.llmModel === 'string' && body.llmModel.trim() ? body.llmModel.trim() : null;
   const videoModel = typeof body.videoModel === 'string' && body.videoModel.trim() ? body.videoModel.trim() : 'seedance-2.5';
   const skillId = typeof body.skillId === 'string' && body.skillId.trim() ? body.skillId.trim() : null;
+  const canvasSnapshot = body.canvasSnapshot && typeof body.canvasSnapshot === 'object' ? body.canvasSnapshot : null;
 
   const encoder = new TextEncoder();
   const stream = new ReadableStream({
@@ -58,6 +59,7 @@ export async function POST(request, { params }) {
           llmModel,
           videoModel,
           skillId,
+          canvasSnapshot,
           onEvent: send,
         });
         send({ type: 'done', result });

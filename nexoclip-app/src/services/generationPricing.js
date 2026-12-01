@@ -105,15 +105,24 @@ const DEFAULT_VIDEO_SECONDS = 5;
 
 // Dedicated BytePlus endpoints (the "Unfiltered" models) are addressed by an
 // endpoint id with no model name in it; price them as the model they serve.
+// Wand Vega 1.5 Pro's customer credit schedule matches Seedance 2.5.
 const ENDPOINT_PRICING_ALIASES = {
   'ep-20260904190604-p8pjl': 'seedance-2.5',
   'ep-20260907150312-xx7gf': 'seedream-4.5',
   'ep-20260907150433-zg8fr': 'seedream-5.0-lite',
+  'wand-vega-video-1.5-pro': 'seedance-2.5',
+  'ep-ai4g9eov': 'seedance-2.5',
 };
 
-// Canvas sends BytePlus models as `byteplus/<id>`.
+const WAND_VEGA_VIDEO_MATCH = /^(?:tencent\/)?(?:wand-vega-video-1\.5-pro|ep-ai4g9eov)$/;
+
+export function isWandVegaVideoModel(model) {
+  return WAND_VEGA_VIDEO_MATCH.test(String(model || '').trim());
+}
+
+// Canvas/Studio send provider-prefixed ids like `byteplus/<id>` or `tencent/<id>`.
 export function pricingModelId(model) {
-  const id = String(model).replace(/^byteplus\//, '');
+  const id = String(model).replace(/^(?:byteplus|tencent)\//, '');
   return ENDPOINT_PRICING_ALIASES[id] || String(model);
 }
 
@@ -180,6 +189,16 @@ const PER_SECOND_VIDEO_PRICES = [
   { match: /^alibaba\/happyhorse-1\.0$/, tiers: { '720p': 0.0988, '1080p': 0.1694 } },
   { match: /^alibaba\/happyhorse-1\.1$/, tiers: { '720p': 0.0988, '1080p': 0.1278 } },
   { match: /^alibaba\/wan-2\.6$/, tiers: { '480p': 0.04, '720p': 0.08, '1080p': 0.12 }, imageTiers: { '720p': 0.10, '1080p': 0.15 } },
+  // Tencent Cloud TokenHub Kling 4.0 ($1.60 USD / 1M tokens):
+  // - Without ref video: 720p = 87,500 tok/s ($0.14/s), 1080p = 131,250 tok/s ($0.21/s)
+  // - With ref video:    720p = 52,500 tok/s ($0.084/s), 1080p = 78,750 tok/s ($0.126/s)
+  //   billed over totalDuration = (input <= output) ? output * 2 : input + output.
+  // Settled on completion at exact tokenhub_usage.total_tokens * $1.60 / 1M.
+  {
+    match: /^(?:kling-video-v4|ep-vbgrgxps)$/,
+    tiers: { '720p': 0.14, '1080p': 0.21 },
+    videoRefTiers: { '720p': 0.084, '1080p': 0.126 },
+  },
   // MuleRouter official Wan 3.0 rates (the provider already applies its own
   // discount before this quote; NexoClip only adds its configured markup).
   { match: /^w3\.0-video$/, tiers: { '480p': 0.05, '720p': 0.10, '1080p': 0.20 } },
@@ -213,25 +232,32 @@ function inputImageCount(parameters = {}) {
 }
 
 export function perSecondVideoCostUsd(model, parameters = {}) {
-  model = String(model).replace(/^mulerouter\//, '');
+  model = String(model).replace(/^(?:mulerouter|tencent)\//, '');
   const basis = videoSecondCostBasis(model, parameters);
   if (!basis) return null;
   const entry = PER_SECOND_VIDEO_PRICES.find((candidate) => candidate.match.test(String(model)));
   const duration = Number(parameters.duration);
   const assumed = entry.sourceLength ? ASSUMED_INPUT_VIDEO_SECONDS : ASSUMED_PER_SECOND_VIDEO_SECONDS;
-  const seconds = Number.isFinite(duration) && duration > 0 ? duration : assumed;
-  return Math.max(basis.minimumUsd, basis.usdPerSecond * seconds + basis.inputImageCount * basis.usdPerInputImage);
+  const outputSeconds = Number.isFinite(duration) && duration > 0 ? duration : assumed;
+  let billedSeconds = outputSeconds;
+  if (entry.videoRefTiers && videoInputs(parameters)) {
+    const rawInput = Number(parameters.inputDuration ?? parameters.referenceVideoDuration);
+    const inputSeconds = Number.isFinite(rawInput) && rawInput > 0 ? rawInput : ASSUMED_INPUT_VIDEO_SECONDS;
+    billedSeconds = inputSeconds <= outputSeconds ? outputSeconds * 2 : inputSeconds + outputSeconds;
+  }
+  return Math.max(basis.minimumUsd, basis.usdPerSecond * billedSeconds + basis.inputImageCount * basis.usdPerInputImage);
 }
 
 function videoSecondCostBasis(model, parameters = {}) {
-  model = String(model).replace(/^mulerouter\//, '');
+  model = String(model).replace(/^(?:mulerouter|tencent)\//, '');
   const entry = PER_SECOND_VIDEO_PRICES.find((candidate) => candidate.match.test(String(model)));
   if (!entry) return null;
   const resolution = String(parameters.resolution || '1080p').toLowerCase();
   const images = inputImageCount(parameters);
-  const tiers = entry.imageTiers && images > 0 ? entry.imageTiers
-    : entry.audio ? (parameters.generateAudio === false ? entry.silent : entry.audio)
-      : entry.tiers;
+  const tiers = entry.videoRefTiers && videoInputs(parameters) ? entry.videoRefTiers
+    : entry.imageTiers && images > 0 ? entry.imageTiers
+      : entry.audio ? (parameters.generateAudio === false ? entry.silent : entry.audio)
+        : entry.tiers;
   return {
     type: 'video_seconds',
     source: 'video-rate-table',
@@ -311,6 +337,16 @@ const OPENROUTER_IMAGE_SNAPSHOT = {
   'alibaba/z-image-spicy-pro': { prompt: 0, completion: 0, image_output: 0.03 / 4160 },
   'mulerouter/qwen-image-edit-spicy': { prompt: 0, completion: 0, image_output: 0.05 / 4160 },
   'alibaba/qwen-image-edit-spicy': { prompt: 0, completion: 0, image_output: 0.05 / 4160 },
+  'nano-banana': { prompt: 0.0000003, completion: 0.0000025, image: 0.0000003, image_output: 0.00003 },
+  'mulerouter/nano-banana': { prompt: 0.0000003, completion: 0.0000025, image: 0.0000003, image_output: 0.00003 },
+  'nano-banana-pro': { prompt: 0.000002, completion: 0.000012, image: 0.000002, image_output: 0.00012 },
+  'mulerouter/nano-banana-pro': { prompt: 0.000002, completion: 0.000012, image: 0.000002, image_output: 0.00012 },
+  'nano-banana-2': { prompt: 0.0000005, completion: 0.000003, image_output: 0.00006 },
+  'mulerouter/nano-banana-2': { prompt: 0.0000005, completion: 0.000003, image_output: 0.00006 },
+  'nano-banana-2-lite': { prompt: 0.00000025, completion: 0.0000015, image_output: 0.00003 },
+  'mulerouter/nano-banana-2-lite': { prompt: 0.00000025, completion: 0.0000015, image_output: 0.00003 },
+  'gpt-image-2': { prompt: 0.000008, completion: 0.000008, image_output: 0.00003 },
+  'mulerouter/gpt-image-2': { prompt: 0.000008, completion: 0.000008, image_output: 0.00003 },
 };
 
 // Output tokens per generated image, used for the reservation only (the
@@ -319,8 +355,8 @@ const OPENROUTER_IMAGE_SNAPSHOT = {
 export function estimatedImageOutputTokens(model, parameters = {}) {
   const id = String(model);
   const resolution = String(parameters.resolution || '1K').toUpperCase();
-  if (/gemini-2\.5-flash-image/.test(id)) return 1290;
-  if (/gemini-3(\.\d)?-(pro|flash)/.test(id)) return resolution === '4K' ? 2520 : resolution === '2K' ? 1680 : 1120;
+  if (/gemini-2\.5-flash-image|nano-banana$/.test(id)) return 1290;
+  if (/gemini-3(\.\d)?-(pro|flash)|nano-banana-(pro|2)/.test(id)) return resolution === '4K' ? 2520 : resolution === '2K' ? 1680 : 1120;
   if (/gpt-image|gpt-5(\.\d)?-image/.test(id)) return (parameters.aspectRatio && parameters.aspectRatio !== '1:1') ? 6240 : 4160;
   return 4160;
 }
@@ -410,14 +446,13 @@ async function quoteGenerationCost({ kind, model, prompt, parameters = {} }, { f
   }
   const seedream = seedreamCostUsd(model, parameters);
   if (seedream !== null) return { usd: seedream, costBasis: { type: 'images', source: 'byteplus-rate-table', usdPerImage: seedream } };
-  // Only OpenRouter-style ids (author/slug) can have an OpenRouter price.
-  if (!OPENROUTER_IMAGE_SNAPSHOT[model] && !/^[a-z0-9-]+\/[^/\s]+$/i.test(String(model))) return null;
-  const live = await loadOpenRouterImagePrices({ fetchImpl });
-  const pricing = tokenPricing(model, live);
+  // Direct image providers (Google Gemini, OpenAI GPT Image, MuleRouter) use
+  // the stored local rate table without calling OpenRouter at quote time.
+  const pricing = OPENROUTER_IMAGE_SNAPSHOT[model] || null;
   if (!hasImageOutputRate(pricing)) return null;
   return {
-    usd: estimateTokenImageCostUsd({ model, prompt, parameters }, live),
-    costBasis: { type: 'image_tokens', source: live[model] ? 'openrouter-catalog' : 'image-rate-table', rates: parsePricing(pricing) },
+    usd: estimateTokenImageCostUsd({ model, prompt, parameters }, {}),
+    costBasis: { type: 'image_tokens', source: 'image-rate-table', rates: parsePricing(pricing) },
   };
 }
 
@@ -573,6 +608,9 @@ export async function actualGenerationCostUsd(job, usage = {}, { fetchImpl } = {
 // Credits to capture for a finished job, from provider usage. Returns null
 // when the provider reported nothing usable (the reservation is kept).
 export async function actualGenerationCredits(job, usage = {}, { fetchImpl, env = process.env } = {}) {
+  // Wand Vega 1.5 Pro's customer credit schedule is pinned to Seedance 2.5,
+  // while actualGenerationCostUsd still records TokenHub's real COGS.
+  if (isWandVegaVideoModel(job.model)) return null;
   const snapshot = readPricingSnapshot(job);
   if (snapshot) {
     const usd = snapshotUsageCostUsd(snapshot, usage, false);

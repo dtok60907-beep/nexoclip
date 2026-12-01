@@ -327,6 +327,105 @@ export function createResearchProvider({
       return { ...res, posts };
     },
 
+    async getInstagramPost({ url } = {}) {
+      const cleanUrl = String(url || '').trim();
+      if (!cleanUrl) return { ok: false, cached: false, creditsUsed: 0, error: 'URL Instagram wajib diisi', post: null };
+      const res = await requestJson('/v1/instagram/post', { url: cleanUrl });
+      if (!res.ok) return { ...res, post: null };
+      const m =
+        res.data?.data?.xdt_shortcode_media ||
+        res.data?.xdt_shortcode_media ||
+        res.data?.data?.items?.[0] ||
+        res.data?.items?.[0] ||
+        res.data?.post ||
+        res.data?.data ||
+        res.data ||
+        {};
+      const caption =
+        m.edge_media_to_caption?.edges?.[0]?.node?.text ||
+        m.caption?.text ||
+        m.accessibility_caption ||
+        '';
+      const children = Array.isArray(m.edge_sidecar_to_children?.edges)
+        ? m.edge_sidecar_to_children.edges.map((e) => e?.node).filter(Boolean)
+        : Array.isArray(m.carousel_media)
+          ? m.carousel_media
+          : [];
+      const childVideo = children.find((c) => c?.video_url || c?.video_versions?.[0]?.url);
+      const videoUrl =
+        m.video_url ||
+        m.video_versions?.[0]?.url ||
+        childVideo?.video_url ||
+        childVideo?.video_versions?.[0]?.url ||
+        null;
+      const imageUrls = [
+        m.display_url || m.thumbnail_src || m.image_versions2?.candidates?.[0]?.url || null,
+        ...children.map((c) => c?.display_url || c?.image_versions2?.candidates?.[0]?.url || null),
+      ].filter(Boolean);
+      const authorHandle = m.owner?.username || m.user?.username || '';
+      const shortcode = m.shortcode || m.code || '';
+      const post = {
+        id: String(m.id || m.pk || ''),
+        shortcode,
+        author: authorHandle ? `@${authorHandle}` : m.owner?.full_name || m.user?.full_name || 'instagram_creator',
+        isVideo: Boolean(videoUrl || m.is_video || m.__typename === 'XDTGraphVideo' || m.media_type === 2),
+        mediaType: m.__typename || (videoUrl ? 'video' : 'image'),
+        caption: String(caption).trim().slice(0, 1500),
+        likes: m.edge_media_preview_like?.count ?? m.like_count ?? null,
+        comments: m.edge_media_to_parent_comment?.count ?? m.edge_media_to_comment?.count ?? m.comment_count ?? null,
+        views: m.video_play_count ?? m.video_view_count ?? m.play_count ?? null,
+        durationSec: Number(m.video_duration || 0) || null,
+        thumbnailUrl: imageUrls[0] || null,
+        videoUrl,
+        imageUrls: imageUrls.slice(0, 6),
+        url: shortcode ? `https://www.instagram.com/p/${shortcode}/` : cleanUrl,
+      };
+      return { ...res, post };
+    },
+
+    async getTikTokVideo({ url } = {}) {
+      const cleanUrl = String(url || '').trim();
+      if (!cleanUrl) return { ok: false, cached: false, creditsUsed: 0, error: 'URL TikTok wajib diisi', video: null };
+      const res = await requestJson('/v1/tiktok/video', { url: cleanUrl });
+      if (!res.ok) return { ...res, video: null };
+      const s =
+        res.data?.itemInfo?.itemStruct ||
+        res.data?.data?.itemInfo?.itemStruct ||
+        res.data?.aweme_detail ||
+        res.data?.video ||
+        {};
+      const stats = s.stats || s.statistics || {};
+      const authorHandle = s.author?.uniqueId || s.author?.unique_id || '';
+      const bitrateUrl = Array.isArray(s.video?.bitrateInfo)
+        ? s.video.bitrateInfo.find((b) => b?.PlayAddr?.UrlList?.[0])?.PlayAddr?.UrlList?.[0]
+        : null;
+      const videoUrl =
+        s.video?.downloadAddr ||
+        s.video?.playAddr ||
+        bitrateUrl ||
+        s.video?.play_addr?.url_list?.[0] ||
+        null;
+      const plays = Number(stats.playCount ?? stats.play_count ?? 0);
+      const likes = Number(stats.diggCount ?? stats.digg_count ?? 0);
+      const comments = Number(stats.commentCount ?? stats.comment_count ?? 0);
+      const shares = Number(stats.shareCount ?? stats.share_count ?? 0);
+      const video = {
+        id: String(s.id || s.aweme_id || ''),
+        author: authorHandle ? `@${authorHandle}` : s.author?.nickname || 'tiktok_creator',
+        description: String(s.desc || '').trim().slice(0, 1500),
+        plays,
+        likes,
+        comments,
+        shares,
+        engagementRate: plays > 0 ? Number((((likes + comments + shares) / plays) * 100).toFixed(2)) : 0,
+        durationSec: Number(s.video?.duration || 0) || null,
+        thumbnailUrl: s.video?.cover || s.video?.originCover || null,
+        videoUrl,
+        url: cleanUrl,
+      };
+      return { ...res, video };
+    },
+
     async searchTikTokShop({ query, region = 'ID', limit = 6 } = {}) {
       const safeLimit = Math.min(Math.max(Number(limit) || 6, 1), 10);
       const res = await requestJson('/v1/tiktok/shop/search', { query, region });

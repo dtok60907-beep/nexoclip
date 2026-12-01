@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { motion, useReducedMotion } from 'motion/react';
 import { ArrowRight, Plus, Receipt, Sparkles } from 'lucide-react';
+import { subscriptionToCheck } from '../src/lib/billing/subscriptionPayment.js';
 import { saasFetch } from '../src/lib/saas/api.js';
 import UsageBillingHeader from './UsageBillingHeader';
 import { NxBillingHistoryRowsSkeleton, NxBillingSummarySkeleton } from './ui/nx-loading';
@@ -138,10 +139,10 @@ export default function BillingContent({
     };
   }, [workspaceId, load, onCompleted]);
 
-  // After Pakasir checkout redirects back with ?subscription=<order>; poll until settled.
+  const latestOrders = subData?.orders;
   useEffect(() => {
     if (!workspaceId) return undefined;
-    const orderId = new URLSearchParams(window.location.search).get('subscription');
+    const orderId = subscriptionToCheck(window.location.search, latestOrders);
     if (!orderId) return undefined;
     let attempts = 0;
     let timer;
@@ -181,7 +182,7 @@ export default function BillingContent({
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [workspaceId, load, onCompleted]);
+  }, [latestOrders, workspaceId, load, onCompleted]);
 
   const handleSwitchTab = useCallback(
     (nextTab) => {
@@ -236,6 +237,7 @@ export default function BillingContent({
       const interval = plan?.interval ? ` · ${plan.interval}` : '';
       return {
         id: `sub-${item.id}`,
+        subscriptionId: item.id,
         createdAt: item.createdAt,
         title: plan?.name ? `${plan.name} plan${interval}` : item.planCode,
         kindLabel: item.kind === 'upgrade' ? 'Upgrade' : item.kind === 'renew' ? 'Renewal' : 'Plan',
@@ -437,6 +439,11 @@ export default function BillingContent({
                           </span>
                         </td>
                         <td style={{ textAlign: 'right' }}>
+                          {row.subscriptionId && row.status === 'pending' && (
+                            <a className="nx-ub-link-btn" href={`/studio/billing?subscription=${encodeURIComponent(row.subscriptionId)}`}>
+                              Check payment
+                            </a>
+                          )}
                           {row.paymentUrl ? (
                             <a
                               href={row.paymentUrl}

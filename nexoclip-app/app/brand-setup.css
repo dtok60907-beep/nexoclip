@@ -2005,7 +2005,7 @@
   background: var(--bs-purple-hover);
 }
 
-/* Mobile Brand Tree Drawer Scrim */
+/* Mobile Brand Tree Drawer Scrim (strictly mobile < 768px so it never blocks desktop) */
 .bs-tree-scrim {
   display: none;
   position: fixed;
@@ -2014,8 +2014,18 @@
   z-index: 48;
 }
 
-.bs-tree-scrim.is-open {
-  display: block;
+@media (max-width: 767px) {
+  .bs-tree-scrim.is-open {
+    display: block;
+  }
+}
+
+@media (min-width: 768px) {
+  .bs-tree-scrim,
+  .bs-tree-scrim.is-open {
+    display: none !important;
+    pointer-events: none !important;
+  }
 }
 
 @media (min-width: 768px) and (max-width: 1080px) {

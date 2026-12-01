@@ -11,6 +11,7 @@ import {
   History,
   ImagePlus,
   Layers,
+  LayoutGrid,
   MapPin,
   Maximize2,
   MessageCircle,
@@ -34,6 +35,7 @@ type IconComponent = ComponentType<{ className?: string; size?: number; strokeWi
 interface BottomBarProps {
   page: number
   onRecenter: () => void
+  onTidyLayout?: () => void
   activeTool?: CanvasTool
   onSetTool?: (tool: CanvasTool) => void
   onAddNode?: (type: string) => void
@@ -398,6 +400,7 @@ function ZoomReadout() {
 export const BottomBar = memo(function BottomBar({
   page,
   onRecenter,
+  onTidyLayout,
   activeTool = 'select',
   onSetTool,
   onAddNode,
@@ -810,6 +813,21 @@ export const BottomBar = memo(function BottomBar({
           >
             <Crosshair size={14} strokeWidth={1.8} className={`${SPRING} group-hover:rotate-45`} />
           </button>
+          {onTidyLayout ? (
+            <>
+              <div className="mx-0.5 h-4 w-px bg-zinc-800" />
+              <button
+                type="button"
+                onClick={onTidyLayout}
+                className="group flex h-7 items-center gap-1.5 rounded-lg px-2 text-[11px] font-medium text-zinc-300 transition-colors hover:bg-zinc-800 hover:text-white"
+                title="Tidy & align all nodes cleanly (Ctrl+Z to undo)"
+                aria-label="Tidy canvas layout"
+              >
+                <LayoutGrid size={13} strokeWidth={1.8} className={`${SPRING} text-emerald-400 group-hover:scale-110`} />
+                <span>Tidy</span>
+              </button>
+            </>
+          ) : null}
         </div>
 
         <div data-tour="zoom-controls" className="pointer-events-auto">

@@ -52,15 +52,15 @@ test('drawing runs in groups, sends broken scenes back once, and marks what stil
   assert.match(drawn[4].codeError, /nope/);
 });
 
-test('the model call marks the system prompt for caching and reads the cost back', async () => {
+test('the model call uses BytePlus Seed 2.1 Turbo directly and reads usage back', async () => {
   let sent;
   const fetchImpl = async (url, init) => {
     sent = JSON.parse(init.body);
     return new Response(JSON.stringify({ choices: [{ message: { content: 'ok' } }], usage: { prompt_tokens: 10, completion_tokens: 5, cost: 0.0012 } }), { status: 200 });
   };
-  const result = await callStoryModel({ system: 'S', user: 'U', env: { OPENROUTER_API_KEY: 'k' }, fetchImpl });
-  assert.equal(sent.model, 'anthropic/claude-sonnet-5.5');
-  assert.deepEqual(sent.messages[0].content[0].cache_control, { type: 'ephemeral' });
+  const result = await callStoryModel({ system: 'S', user: 'U', env: { BYTEPLUS_API_KEY: 'k' }, fetchImpl });
+  assert.equal(sent.model, 'dola-seed-2-1-turbo-260628');
+  assert.equal(sent.messages[0].content, 'S');
   assert.equal(result.usage.costUsd, 0.0012);
 });
 
@@ -159,7 +159,7 @@ test('a streamed answer is put back together: text as it comes, tool calls by in
   ];
   const body = new ReadableStream({ start(c) { for (const e of events) c.enqueue(new TextEncoder().encode(`data: ${JSON.stringify(e)}\n\n`)); c.enqueue(new TextEncoder().encode('data: [DONE]\n\n')); c.close(); } });
   const seen = [];
-  const result = await callStoryModel({ system: 'S', user: 'U', env: { OPENROUTER_API_KEY: 'k' }, onText: (t) => { seen.push(t); }, fetchImpl: async () => new Response(body, { status: 200 }) });
+  const result = await callStoryModel({ system: 'S', user: 'U', env: { BYTEPLUS_API_KEY: 'k' }, onText: (t) => { seen.push(t); }, fetchImpl: async () => new Response(body, { status: 200 }) });
   assert.deepEqual(seen, ['Halo ', 'Halo dunia']);
   assert.deepEqual(result.toolCalls, [{ id: 't1', name: 'show_card', arguments: '{"kind":"brief"}' }]);
   assert.equal(result.usage.costUsd, 0.002);

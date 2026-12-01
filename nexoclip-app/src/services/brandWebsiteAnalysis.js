@@ -3,10 +3,10 @@ import { assertPublicUrl } from './motionWeb.js';
 import { createResearchProvider } from './researchProvider.js';
 
 // Unified on BytePlus Seed 2.1 Turbo (high quality, Indonesian-native, 3-min timeout),
-// with automatic fallback to OpenRouter Gemini 2.5 Flash only if BytePlus fails.
+// with automatic fallback to Tencent TokenHub (hy4-flash) only if BytePlus fails.
 export const BRAND_ANALYSIS_MODEL = process.env.BRAND_ANALYSIS_MODEL || 'dola-seed-2-1-turbo-260628';
 const BYTEPLUS_FALLBACK_MODEL = 'dola-seed-2-1-turbo-260628';
-const OPENROUTER_URL = 'https://openrouter.ai/api/v1/chat/completions';
+const DEFAULT_TOKENHUB_URL = 'https://tokenhub-intl.tencentcloudmaas.com/v1';
 const DEFAULT_BYTEPLUS_URL = 'https://ark.ap-southeast.bytepluses.com/api/v3';
 
 function isBytePlusModel(model) {
@@ -16,7 +16,7 @@ const MAX_HTML_BYTES = 1.5 * 1024 * 1024;
 const FETCH_TIMEOUT_MS = 18_000;
 const SUBPAGE_TIMEOUT_MS = 8_000;
 const SCRAPEATLAS_ENRICH_TIMEOUT_MS = 6_000;
-const OPENROUTER_FALLBACK_MODEL = 'google/gemini-2.5-flash';
+const TOKENHUB_FALLBACK_MODEL = 'hy4-flash';
 const MAX_SUBPAGES = 4;
 const MAX_STYLESHEETS = 3;
 
@@ -790,7 +790,7 @@ async function requestBrandAnalysisJson({ endpointUrl, headers, model, useBytePl
       temperature: 0.3,
       ...(useBytePlus
         ? { thinking: { type: 'disabled' } }
-        : { response_format: { type: 'json_object' }, reasoning: { effort: 'none' } }),
+        : { response_format: { type: 'json_object' } }),
       messages: [
         { role: 'system', content: systemContent },
         { role: 'user', content: userContent },
@@ -800,7 +800,7 @@ async function requestBrandAnalysisJson({ endpointUrl, headers, model, useBytePl
   });
   const data = await response.json().catch(() => null);
   if (!response.ok) {
-    throw Object.assign(new Error(`${useBytePlus ? 'BytePlus' : 'OpenRouter'} HTTP ${response.status}`), { status: 502 });
+    throw Object.assign(new Error(`${useBytePlus ? 'BytePlus' : 'TokenHub'} HTTP ${response.status}`), { status: 502 });
   }
   const content = data?.choices?.[0]?.message?.content;
   try {
@@ -814,10 +814,11 @@ export async function analyzeBrandWebsite(bundleOrPage, { env = process.env, fet
   const primaryModel = env.BRAND_ANALYSIS_MODEL || BRAND_ANALYSIS_MODEL;
   const primaryIsBytePlus = isBytePlusModel(primaryModel);
   const hasBytePlus = Boolean(env.BYTEPLUS_API_KEY);
-  const hasOpenRouter = Boolean(env.OPENROUTER_API_KEY);
+  const tokenHubKey = env.TOKENHUB_API_KEY || env.TENCENT_TOKENHUB_API_KEY;
+  const hasTokenHub = Boolean(tokenHubKey);
 
-  if (!hasBytePlus && !hasOpenRouter) {
-    throw Object.assign(new Error('OPENROUTER_API_KEY / BYTEPLUS_API_KEY belum dikonfigurasi.'), { status: 503 });
+  if (!hasBytePlus && !hasTokenHub) {
+    throw Object.assign(new Error('BYTEPLUS_API_KEY / TOKENHUB_API_KEY belum dikonfigurasi.'), { status: 503 });
   }
 
   // Optional low-cost ScrapeAtlas enrichment: capped at 6s so it can never cause a timeout
@@ -841,16 +842,15 @@ export async function analyzeBrandWebsite(bundleOrPage, { env = process.env, fet
 
   // Build ordered attempts: fast primary first, automatic fallback to the secondary provider
   const attempts = [];
-  const openRouterAttempt = (m) => ({
+  const tokenHubAttempt = (m) => ({
     model: m,
     useBytePlus: false,
-    endpointUrl: OPENROUTER_URL,
+    endpointUrl: `${String(env.TOKENHUB_BASE_URL || DEFAULT_TOKENHUB_URL).replace(/\/+$/, '')}/chat/completions`,
     headers: {
       'Content-Type': 'application/json',
-      Authorization: `Bearer ${env.OPENROUTER_API_KEY}`,
-      'X-Title': 'NexoClip Deep Brand Setup',
+      Authorization: `Bearer ${tokenHubKey}`,
     },
-    timeoutMs: 45_000,
+    timeoutMs: 60_000,
   });
   const bytePlusAttempt = (m) => ({
     model: m,
@@ -862,9 +862,9 @@ export async function analyzeBrandWebsite(bundleOrPage, { env = process.env, fet
 
   if (primaryIsBytePlus) {
     if (hasBytePlus) attempts.push(bytePlusAttempt(primaryModel));
-    if (hasOpenRouter) attempts.push(openRouterAttempt(OPENROUTER_FALLBACK_MODEL));
+    if (hasTokenHub) attempts.push(tokenHubAttempt(TOKENHUB_FALLBACK_MODEL));
   } else {
-    if (hasOpenRouter) attempts.push(openRouterAttempt(primaryModel));
+    if (hasTokenHub) attempts.push(tokenHubAttempt(primaryModel));
     if (hasBytePlus) attempts.push(bytePlusAttempt(BYTEPLUS_FALLBACK_MODEL));
   }
 

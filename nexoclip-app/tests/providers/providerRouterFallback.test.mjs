@@ -2,19 +2,25 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createProviderRouter } from '../../src/providers/providerRouter.js';
 
-test('falls back to Gemini when OpenRouter has no route for a mapped image model', async () => {
+test('routes Nano Banana image models directly to MuleRouter without Google or OpenRouter keys', async () => {
   const calls = [];
   const router = createProviderRouter({
-    env: { OPENROUTER_API_KEY: 'router-key', GEMINI_API_KEY: 'gemini-key' },
-    fetch: async (url) => {
-      calls.push(url);
-      if (url.startsWith('https://openrouter.ai')) return new Response('', { status: 404 });
-      return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ inlineData: { mimeType: 'image/png', data: 'cG5n' } }] } }] }), { status: 200 });
+    env: { MULEROUTER_API_KEY: 'mule-key' },
+    fetch: async (url, init = {}) => {
+      calls.push({ url: String(url), method: init.method || 'GET', body: init.body ? JSON.parse(init.body) : null });
+      if (String(url).endsWith('/vendors/google/v1/nano-banana/edit')) {
+        return new Response(JSON.stringify({ id: 'nb-1', status: 'queued' }), { status: 200 });
+      }
+      if (String(url).endsWith('/vendors/google/v1/nano-banana/edit/nb-1')) {
+        return new Response(JSON.stringify({ status: 'succeeded', outputs: ['https://cdn.example/nb.png'] }), { status: 200 });
+      }
+      throw new Error(`Unexpected url: ${url}`);
     },
   });
-  const result = await router.generateImage({ model: 'google/gemini-2.5-flash-image', prompt: 'fox' });
-  assert.equal(result.provider, 'google');
-  assert.equal(calls.length, 2);
+  const result = await router.generateImage({ model: 'google/gemini-2.5-flash-image', prompt: 'fox', aspectRatio: '1:1', resolution: '2K' });
+  assert.equal(result.provider, 'mulerouter');
+  assert.equal(calls[0].url, 'https://api.mulerouter.ai/vendors/google/v1/nano-banana/edit');
+  assert.deepEqual(calls[0].body, { prompt: 'fox', resolution: '2K', aspect_ratio: '1:1' });
 });
 
 test('routes BytePlus image models directly without calling OpenRouter', async () => {
@@ -45,26 +51,21 @@ test('routes BytePlus image models directly without calling OpenRouter', async (
   assert.equal(JSON.parse(calls[0].init.body).model, 'seedream-4-5-251128');
 });
 
-test('records separate unknown primary and known fallback requests before output handling', async () => {
+test('records direct provider dispatch and succeeded observations with usage', async () => {
   const observations = [];
   const router = createProviderRouter({
-    env: { OPENROUTER_API_KEY: 'router-key', OPENAI_API_KEY: 'direct-key' },
-    fetch: async (url) => url.startsWith('https://openrouter.ai')
-      ? new Response('', { status: 503 })
-      : new Response(JSON.stringify({ data: [{ b64_json: 'cG5n' }], usage: { input_tokens: 2, output_tokens: 3 } }), {
-        headers: { 'x-request-id': 'direct-request-1' },
-      }),
+    env: { OPENAI_API_KEY: 'direct-key' },
+    fetch: async () => new Response(JSON.stringify({ data: [{ b64_json: 'cG5n' }], usage: { input_tokens: 2, output_tokens: 3 } }), {
+      headers: { 'x-request-id': 'direct-request-1' },
+    }),
   });
   await router.generateImage({ model: 'openai/gpt-5-image', prompt: 'fox' }, { onProviderUsage: async (event) => observations.push(event) });
   assert.deepEqual(observations.map((event) => [event.provider, event.eventType]), [
-    ['openrouter', 'dispatch'], ['openrouter', 'failed'], ['openai', 'dispatch'], ['openai', 'succeeded'],
+    ['openai', 'dispatch'], ['openai', 'succeeded'],
   ]);
-  assert.notEqual(observations[0].dispatchId, observations[2].dispatchId);
   assert.equal(observations[0].dispatchId, observations[1].dispatchId);
-  assert.equal(observations[2].dispatchId, observations[3].dispatchId);
-  assert.equal(observations[1].providerRequestId, null);
-  assert.equal(observations[3].providerRequestId, 'direct-request-1');
-  assert.deepEqual(observations[3].usage, { inputTokens: 2, imageOutputTokens: 3 });
+  assert.equal(observations[1].providerRequestId, 'direct-request-1');
+  assert.deepEqual(observations[1].usage, { inputTokens: 2, imageOutputTokens: 3 });
 });
 
 test('does not submit or fall back when the pre-dispatch cost marker cannot be saved', async () => {

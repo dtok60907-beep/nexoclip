@@ -322,7 +322,8 @@ function collectBrandAvatarSeedFolders(brandKit = null) {
 
   for (const av of avatars) {
     const cleanName = String(av?.name || '').trim().slice(0, 60);
-    const url = String(av?.imageUrl || (av?.assetId ? `/api/assets/${av.assetId}/download` : '')).trim();
+    const refSheet = av?.referenceSheet || {};
+    const url = String(refSheet.imageUrl || (refSheet.assetId ? `/api/assets/${refSheet.assetId}/download` : '')).trim();
     if (!cleanName || !url || seen.has(cleanName.toLowerCase())) continue;
     if (!/^https?:\/\//i.test(url) && !url.startsWith('/api/')) continue;
     seen.add(cleanName.toLowerCase());
@@ -336,7 +337,7 @@ function collectBrandAvatarSeedFolders(brandKit = null) {
           url,
           mediaType: 'image',
           filename: `${canvasTagFromName(cleanName)}.png`,
-          workspaceAssetId: av.assetId || extractWorkspaceAssetId(url),
+          workspaceAssetId: refSheet.assetId || extractWorkspaceAssetId(url),
         },
       ],
     });
@@ -491,7 +492,7 @@ function buildFolderTagAliases(folder) {
   return [...aliases].filter((a) => a.length >= 3).sort((a, b) => b.length - a.length);
 }
 
-export function weaveMentionsIntoPrompt(rawPrompt, folders = []) {
+export function weaveMentionsIntoPrompt(rawPrompt, folders = [], { ensureMissingTypes = ['character', 'location', 'prop', 'other'] } = {}) {
   let prompt = String(rawPrompt || '').trim();
   const validTagsLower = new Set();
   const missingChars = [];
@@ -526,10 +527,10 @@ export function weaveMentionsIntoPrompt(rawPrompt, folders = []) {
       }
     }
 
-    if (folder.type === 'character') missingChars.push(`@${tag}`);
-    else if (folder.type === 'location') missingLocs.push(`@${tag}`);
-    else if (folder.type === 'prop') missingProps.push(`@${tag}`);
-    else missingOther.push(`@${tag}`);
+    if (folder.type === 'character' && ensureMissingTypes.includes('character')) missingChars.push(`@${tag}`);
+    else if (folder.type === 'location' && ensureMissingTypes.includes('location')) missingLocs.push(`@${tag}`);
+    else if (folder.type === 'prop' && ensureMissingTypes.includes('prop')) missingProps.push(`@${tag}`);
+    else if (ensureMissingTypes.includes('other')) missingOther.push(`@${tag}`);
   }
 
   // 3. Strip stray hallucinated @mentions that do NOT match any real Canvas folder
@@ -553,12 +554,196 @@ export function weaveMentionsIntoPrompt(rawPrompt, folders = []) {
   return prompt;
 }
 
+function countIndonesianNumberWords(value) {
+  const n = Math.abs(Math.floor(Number(value) || 0));
+  if (n < 12) return 1;
+  if (n < 20) return 2;
+  if (n < 100) return 2 + (n % 10 ? 1 : 0);
+  if (n === 100 || n === 1000) return 1;
+  if (n < 200) return 1 + (n % 100 ? countIndonesianNumberWords(n - 100) : 0);
+  if (n < 1000) return 2 + (n % 100 ? countIndonesianNumberWords(n % 100) : 0);
+  if (n < 2000) return 1 + (n % 1000 ? countIndonesianNumberWords(n - 1000) : 0);
+  if (n < 1_000_000) return countIndonesianNumberWords(Math.floor(n / 1000)) + 1 + (n % 1000 ? countIndonesianNumberWords(n % 1000) : 0);
+  return String(n).length;
+}
+
+export const UGC_SPOKEN_WORDS_PER_SECOND = 2.5;
+
+export function countSpokenWords(text = '') {
+  // shortcut: expand common Indonesian ad acronyms only; add entries when new spoken initialisms appear in scripts.
+  const acronymWords = new Set(['AI', 'UGC', 'UMKM', 'ROI', 'CTA', 'KPI', 'USB', 'CEO', 'SEO']);
+  const tokens = String(text).match(/Rp\.?\s*\d+(?:[.,]\d+)*|\d+(?:[.,]\d+)*%?|[A-Za-zÀ-ÿ]+(?:['’-][A-Za-zÀ-ÿ]+)*/g) || [];
+  return tokens.reduce((count, token) => {
+    const numeric = token.match(/\d+(?:[.,]\d+)*/);
+    if (numeric) {
+      const value = Number(numeric[0].replace(/[.,]/g, ''));
+      let spoken = countIndonesianNumberWords(value);
+      if (token.includes('%')) spoken += 1;
+      return count + spoken;
+    }
+    const clean = token.replace(/^Rp\.?/i, '');
+    if (!clean) return count;
+    if (acronymWords.has(clean.toUpperCase())) return count + clean.length;
+    return count + 1;
+  }, 0);
+}
+
+export function matchesReferenceVideoDialogue(segments = [], transcript = '') {
+  const normalize = (text) => String(text || '').toLocaleLowerCase('id').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+  const dialogue = (Array.isArray(segments) ? segments : [])
+    .flatMap((segment) => [...String(segment?.prompt || '').matchAll(/\{([^}]+)\}/g)].map((match) => match[1]))
+    .join(' ');
+  return Boolean(normalize(transcript) && normalize(dialogue) === normalize(transcript));
+}
+
+export function normalizeMarketingVideoSegment({ prompt = '', durationSeconds = 18, maxDuration = 30, folders = [], preserveOriginalDuration = false } = {}) {
+  let normalizedPrompt = weaveMentionsIntoPrompt(prompt, folders, { ensureMissingTypes: ['character'] });
+  const timeRanges = [...normalizedPrompt.matchAll(/(\d{1,3})\s*([–—-])\s*(\d{1,3})\s*s\b/gi)];
+  const dialogue = [...normalizedPrompt.matchAll(/\{([^}]+)\}/g)].map((match) => match[1]).join(' ');
+  const spokenWords = countSpokenWords(dialogue);
+  const safeMax = Math.min(Math.max(Math.round(Number(maxDuration) || 30), 4), 30);
+  const requested = Math.min(Math.max(Math.round(Number(durationSeconds) || 18), 4), safeMax);
+  const duration = preserveOriginalDuration ? requested : Math.min(safeMax, Math.max(requested, Math.ceil(spokenWords / UGC_SPOKEN_WORDS_PER_SECOND)));
+
+  if (timeRanges.length) {
+    const offset = Number(timeRanges[0][1]);
+    const lastRelativeEnd = Math.max(...timeRanges.map(([, , , end]) => Number(end) - offset));
+    const stretchesToDuration = !preserveOriginalDuration && duration > requested && Math.abs(lastRelativeEnd - requested) <= 2;
+    const scale = stretchesToDuration ? duration / requested : 1;
+    const formatSeconds = (seconds) => String(Math.round(Math.max(0, seconds) * 10) / 10);
+    normalizedPrompt = normalizedPrompt.replace(/(\d{1,3})\s*([–—-])\s*(\d{1,3})\s*s\b/gi, (_match, start, dash, end) => {
+      const localStart = (Number(start) - offset) * scale;
+      const localEnd = (Number(end) - offset) * scale;
+      return `${formatSeconds(localStart)}${dash}${formatSeconds(localEnd)}s`;
+    });
+  }
+
+  return {
+    prompt: normalizedPrompt,
+    durationSeconds: duration,
+    spokenWords,
+    overBudget: !preserveOriginalDuration && spokenWords > duration * UGC_SPOKEN_WORDS_PER_SECOND,
+  };
+}
+
 /**
  * Converts a deliverable (+ optional product & brand context + thread media) into a
  * Seedance 2.5 Omni Canvas blueprint (Props / Characters folders + @mentions + nodes).
  */
-export function buildCanvasSeedPayload({ deliverable, brandKit = null, products = [], extraFolders = [] }) {
+const CANVAS_VIDEO_MODELS = {
+  'seedance-2.5': { modelId: 'seedance-2.5', modelLabel: 'Seedance 2.5', defaultResolution: '720p', maxDuration: 30, preferredClip: 20 },
+  'bytedance/seedance-2.5': { modelId: 'seedance-2.5', modelLabel: 'Seedance 2.5', defaultResolution: '720p', maxDuration: 30, preferredClip: 20 },
+  'kling-video-v4': { modelId: 'kling-video-v4', modelLabel: 'Kling 4.0 · Omni', defaultResolution: '1080p', maxDuration: 30, preferredClip: 20 },
+  'kling-4.0': { modelId: 'kling-video-v4', modelLabel: 'Kling 4.0 · Omni', defaultResolution: '1080p', maxDuration: 30, preferredClip: 20 },
+  'tencent/kling-video-v4': { modelId: 'kling-video-v4', modelLabel: 'Kling 4.0 · Omni', defaultResolution: '1080p', maxDuration: 30, preferredClip: 20 },
+  'wand-vega-video-1.5-pro': { modelId: 'wand-vega-video-1.5-pro', modelLabel: 'Wand Vega 1.5 Pro · Omni', defaultResolution: '1080p', maxDuration: 30, preferredClip: 20 },
+  'tencent/wand-vega-video-1.5-pro': { modelId: 'wand-vega-video-1.5-pro', modelLabel: 'Wand Vega 1.5 Pro · Omni', defaultResolution: '1080p', maxDuration: 30, preferredClip: 20 },
+  'w3.0-video': { modelId: 'w3.0-video', modelLabel: 'Wan 3.0 · Omni', defaultResolution: '720p', maxDuration: 15, preferredClip: 14 },
+  'wan-3.0': { modelId: 'w3.0-video', modelLabel: 'Wan 3.0 · Omni', defaultResolution: '720p', maxDuration: 15, preferredClip: 14 },
+};
+
+export function resolveCanvasVideoModel(rawModel) {
+  const key = String(rawModel || '').trim().toLowerCase();
+  return CANVAS_VIDEO_MODELS[key] || CANVAS_VIDEO_MODELS['seedance-2.5'];
+}
+
+export function detectDefaultExecutionMode(segments = [], fallbackPrompt = '') {
+  const list = Array.isArray(segments) ? segments : [];
+  const spokenClips = list.filter((s) => /\{[^}]{3,}\}/.test(String(s?.prompt || s?.visualPrompt || ''))).length;
+  if (spokenClips >= 2) return 'chained';
+  if (/\{[^}]{3,}\}/.test(String(fallbackPrompt || ''))) return 'chained';
+  return 'independent';
+}
+
+/**
+ * Splits a long-form video (> model maxDuration, e.g. 40s–60s) or normalizes explicit agent
+ * `segments` into 2–6 sequential clips (up to 25s each on 30s models) for multi-clip rendering
+ * + FFmpeg auto-stitch AND automatic multi-generation Canvas seeding.
+ */
+export function normalizeVideoSegments({
+  prompt = '',
+  segments = [],
+  totalDurationSeconds = 0,
+  maxClipDuration = 30,
+  preferredClipDuration = 20,
+} = {}) {
+  const safeMax = Math.min(Math.max(Number(maxClipDuration) || 15, 5), 30);
+  const safePreferred = Math.min(Math.max(Number(preferredClipDuration) || 10, 5), safeMax);
+
+  const explicit = Array.isArray(segments)
+    ? segments
+        .filter((s) => s && typeof s === 'object' && String(s.prompt || s.visualPrompt || '').trim())
+        .slice(0, 6)
+        .map((s, idx) => {
+          const dur = Math.min(Math.max(Math.round(Number(s.durationSeconds || s.duration || safePreferred)), 4), safeMax);
+          return {
+            index: idx,
+            title: String(s.title || `Part ${idx + 1}`).trim().slice(0, 90),
+            durationSeconds: dur,
+            prompt: String(s.prompt || s.visualPrompt || '').trim(),
+          };
+        })
+    : [];
+
+  if (explicit.length >= 2) return explicit;
+
+  const totalDur = Math.round(Number(totalDurationSeconds) || 0);
+  if (totalDur <= safeMax) return [];
+
+  const cleanPrompt = String(prompt || '').trim();
+  const clipCount = Math.min(6, Math.max(2, Math.ceil(totalDur / safePreferred)));
+  const baseDur = Math.min(safeMax, Math.max(4, Math.floor(totalDur / clipCount)));
+  const remainder = Math.max(0, totalDur - baseDur * clipCount);
+
+  // Extract reusable style header & negative footer so every clip keeps identical look & character
+  const shotRegex = /(?:^|\n)(SHOT\s*\d+[^\n]*(?:\n(?!SHOT\s*\d+|LIGHTING:|AUDIO:|NEGATIVE)[^\n]*)*)/gi;
+  const shotBlocks = [...cleanPrompt.matchAll(shotRegex)].map((m) => m[1].trim()).filter(Boolean);
+  const firstShotIdx = cleanPrompt.search(/(?:^|\n)SHOT\s*1\b/i);
+  const headerPrefix = firstShotIdx > 0 ? cleanPrompt.slice(0, firstShotIdx).trim() : '';
+  const tailIdx = cleanPrompt.search(/(?:^|\n)(?:LIGHTING:|NEGATIVE\s*\/?\s*AVOID:)/i);
+  const footerSuffix = tailIdx > firstShotIdx && tailIdx > 0 ? cleanPrompt.slice(tailIdx).trim() : '';
+
+  const out = [];
+  let cursor = 0;
+  for (let i = 0; i < clipCount; i += 1) {
+    const dur = Math.min(safeMax, baseDur + (i < remainder ? 1 : 0));
+    const startSec = cursor;
+    const endSec = cursor + dur;
+    cursor = endSec;
+
+    let segPrompt = cleanPrompt;
+    if (shotBlocks.length >= clipCount) {
+      const startShot = Math.floor((i * shotBlocks.length) / clipCount);
+      const endShot = i === clipCount - 1 ? shotBlocks.length : Math.floor(((i + 1) * shotBlocks.length) / clipCount);
+      const pickedShots = shotBlocks.slice(startShot, Math.max(startShot + 1, endShot));
+      segPrompt = [
+        headerPrefix,
+        `SEGMENT ${i + 1}/${clipCount} (${startSec}–${endSec}s of ${totalDur}s full ad — preserve exact same creator face, wardrobe, voice, and @mentions):`,
+        ...pickedShots,
+        footerSuffix,
+      ]
+        .filter(Boolean)
+        .join('\n');
+    } else if (cleanPrompt) {
+      segPrompt = [
+        `SEGMENT ${i + 1}/${clipCount} (${startSec}–${endSec}s of ${totalDur}s full ad — render ONLY the ${startSec}–${endSec}s beat while preserving exact same creator, wardrobe, voice, and @mentions):`,
+        cleanPrompt,
+      ].join('\n');
+    }
+
+    out.push({
+      index: i,
+      title: `Part ${i + 1} (${startSec}–${endSec}s)`,
+      durationSeconds: dur,
+      prompt: segPrompt,
+    });
+  }
+  return out;
+}
+
+export function buildCanvasSeedPayload({ deliverable, brandKit = null, products = [], extraFolders = [], videoModel = '' }) {
   const script = deliverable.script_json || {};
+  const resolvedModel = resolveCanvasVideoModel(videoModel || script.videoModel || script.modelId);
   const basePrompt =
     script.visualPrompt ||
     script.visual_prompt ||
@@ -596,10 +781,11 @@ export function buildCanvasSeedPayload({ deliverable, brandKit = null, products 
     campaignId: deliverable.campaign_id,
     briefNote,
     visualPrompt,
-    modelId: 'seedance-2.5',
+    modelId: resolvedModel.modelId,
+    modelLabel: resolvedModel.modelLabel,
     aspectRatio: deliverable.platform === 'youtube' ? '16:9' : '9:16',
     duration: '8s',
-    resolution: '720p',
+    resolution: resolvedModel.defaultResolution,
     enableAudio: true,
     folders,
     productImages: productImages.slice(0, 2),
@@ -610,9 +796,10 @@ export function buildCanvasSeedPayload({ deliverable, brandKit = null, products 
  * Converts a chat Approval Card (Video / Keyframe / Voiceover / Music) + workspace products
  * into a Seedance 2.5 Omni Canvas blueprint with Props/Characters folders and @mentions wired.
  */
-export function buildApprovalCanvasSeedPayload({ approval, brandKit = null, products = [], relatedApprovals = [] }) {
+export function buildApprovalCanvasSeedPayload({ approval, brandKit = null, products = [], relatedApprovals = [], videoModel = '' }) {
   const payload = approval?.payload_json || {};
   const result = approval?.result_json || {};
+  const resolvedModel = resolveCanvasVideoModel(videoModel || result.videoModel || payload.videoModel);
   const productFolders = collectProductSeedFolders(products, brandKit);
   const extraFolders = [];
 
@@ -659,20 +846,55 @@ export function buildApprovalCanvasSeedPayload({ approval, brandKit = null, prod
           const u = String(a?.url || '').trim();
           if (!u || seenAssetUrls.has(u)) continue;
           seenAssetUrls.add(u);
+          const cleanPlaceName = String(a?.name || a?.label || locName)
+            .replace(/^(?:Background|Lokasi|Location|Setting|Angle|Shot)\s*[A-Z0-9]+\s*[·:\-–—]\s*/i, '')
+            .replace(/\s*·\s*4-Panel Sheet$/i, '')
+            .trim() || locName;
           locAssets.push({
+            placeName: cleanPlaceName,
+            placeTag: a?.tag || canvasTagFromName(cleanPlaceName),
             url: u,
             mediaType: 'image',
-            filename: `${canvasTagFromName(a.label || locName)}.png`,
+            filename: `${canvasTagFromName(a.label || cleanPlaceName)}.png`,
             workspaceAssetId: a.assetId || extractWorkspaceAssetId(u),
           });
         }
-        if (locAssets.length) {
+        // If multiple distinct places were generated (e.g. "6 Lokasi ..." or 3+ distinct locations like Warung, Cafe, Office, Rooftop),
+        // give EACH place its own Canvas Location folder & unique @mention instead of grouping under 1 generic tag!
+        const distinctPlaceTags = new Set(locAssets.map((a) => a.placeTag.toLowerCase()));
+        const isGenericAngleLabels = locAssets.every((a) => /^(wide|medium|close|angle|view|background)/i.test(a.placeName));
+        const isMultiLocationPack =
+          /\b([2-9]\s*(?:lokasi|location|tempat|setting|scene|places)|multi[- ]?location)\b/i.test(locName) ||
+          locAssets.length >= 3;
+        if (isMultiLocationPack && locAssets.length > 1 && distinctPlaceTags.size > 1 && !isGenericAngleLabels) {
+          for (const item of locAssets.slice(0, 8)) {
+            extraFolders.push({
+              name: item.placeName,
+              tag: item.placeTag,
+              type: 'location',
+              description: `4-panel Location Reference Sheet: ${item.placeName}`,
+              assets: [
+                {
+                  url: item.url,
+                  mediaType: item.mediaType,
+                  filename: item.filename,
+                  workspaceAssetId: item.workspaceAssetId,
+                },
+              ],
+            });
+          }
+        } else if (locAssets.length) {
           extraFolders.push({
             name: locName,
             tag: canvasTagFromName(locName),
             type: 'location',
             description: r.location.description || `Background angles: ${locName}`,
-            assets: locAssets,
+            assets: locAssets.map(({ url, mediaType, filename, workspaceAssetId }) => ({
+              url,
+              mediaType,
+              filename,
+              workspaceAssetId,
+            })),
           });
         }
       }
@@ -818,33 +1040,71 @@ export function buildApprovalCanvasSeedPayload({ approval, brandKit = null, prod
   }
 
   const savedAvatarFolders = characterFolder ? [] : collectBrandAvatarSeedFolders(brandKit);
-  const folders = [...savedAvatarFolders, ...extraFolders, ...productFolders].slice(0, 8);
+  const folders = [...savedAvatarFolders, ...extraFolders, ...productFolders].slice(0, 14);
   const rawPrompt =
     String(payload.prompt || result.prompt || '').trim() ||
     String(payload.text || '').trim() ||
     `${approval?.title || 'Ad Video'} for ${brandKit?.brandName || 'brand'}.`;
   const visualPrompt = weaveMentionsIntoPrompt(rawPrompt, folders);
-  const durNum = Math.min(Math.max(Math.round(Number(result.duration || payload.duration || payload.durationSeconds || 8)), 4), 30);
+  const requestedDuration = Math.round(Number(result.totalDuration || payload.durationSeconds || payload.duration || result.duration || 8)) || 8;
+  const normalizedSegments = normalizeVideoSegments({
+    prompt: rawPrompt,
+    segments: Array.isArray(payload.segments) && payload.segments.length ? payload.segments : result.clips || [],
+    totalDurationSeconds: requestedDuration,
+    maxClipDuration: resolvedModel.maxDuration || 30,
+    preferredClipDuration: resolvedModel.preferredClip || 10,
+  });
+  const resultClipsByIdx = new Map(
+    (Array.isArray(result.clips) ? result.clips : []).map((c, idx) => [Number(c?.index ?? idx), c]),
+  );
+  const seedSegments = normalizedSegments.map((seg, idx) => {
+    const matchedClip = resultClipsByIdx.get(idx);
+    return {
+      index: idx,
+      title: seg.title || `Part ${idx + 1}`,
+      duration: `${seg.durationSeconds}s`,
+      durationSeconds: seg.durationSeconds,
+      visualPrompt: weaveMentionsIntoPrompt(seg.prompt || rawPrompt, folders),
+      renderedVideoUrl: matchedClip?.url || null,
+    };
+  });
+  const executionMode =
+    seedSegments.length > 1
+      ? ['chained', 'independent'].includes(String(result.executionMode || payload.executionMode || ''))
+        ? String(result.executionMode || payload.executionMode)
+        : detectDefaultExecutionMode(normalizedSegments, rawPrompt)
+      : 'single';
+  const durNum = seedSegments.length
+    ? seedSegments[0].durationSeconds
+    : Math.min(Math.max(requestedDuration, 4), resolvedModel.maxDuration || 30);
 
   return {
     projectName: String(approval?.title || 'AI Marketing Ad').slice(0, 120),
     approvalId: approval?.id || null,
+    canvasProjectId: result.canvasProjectId || payload.canvasProjectId || null,
     briefNote: [
       `SOURCE: AI Creative Marketing (${approval?.action_type || 'production'})`,
       `TITLE: ${approval?.title || 'Creative Production'}`,
       approval?.description ? `\nBRIEF:\n${approval.description}` : '',
       brandKit?.brandName ? `\nBRAND: ${brandKit.brandName}` : '',
-      `\nMODEL: Seedance 2.5 Omni (Props & Characters auto-inserted with @mentions)`,
+      seedSegments.length > 1
+        ? `\nMULTI-CLIP PLAN (${executionMode === 'chained' ? 'SEQUENTIAL VOICE/STYLE CHAINING' : 'PARALLEL INDEPENDENT'}): ${seedSegments.length} generations (${requestedDuration}s total) — ${seedSegments.map((s) => `${s.title} (${s.duration})`).join(' → ')}`
+        : '',
+      `\nMODEL: ${resolvedModel.modelLabel} (Props & Characters auto-inserted with @mentions)`,
     ]
       .filter(Boolean)
       .join('\n'),
     visualPrompt,
-    modelId: 'seedance-2.5',
+    modelId: resolvedModel.modelId,
+    modelLabel: resolvedModel.modelLabel,
     aspectRatio: result.aspectRatio || payload.aspectRatio || '9:16',
     duration: `${durNum}s`,
-    resolution: result.resolution || payload.resolution || '720p',
+    totalDurationSeconds: requestedDuration,
+    executionMode,
+    resolution: result.resolution || payload.resolution || resolvedModel.defaultResolution,
     enableAudio: result.generateAudio !== false && payload.generateAudio !== false,
     renderedVideoUrl: result.mediaType === 'video' ? result.url || null : null,
+    ...(seedSegments.length > 1 ? { segments: seedSegments } : {}),
     folders,
     productImages: productFolders.map((f) => ({ name: f.name, url: f.assets[0]?.url || '' })).filter((p) => p.url),
   };

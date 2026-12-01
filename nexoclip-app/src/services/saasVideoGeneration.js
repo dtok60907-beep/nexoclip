@@ -10,6 +10,7 @@ import { legacyR2Key, resolveReferenceImages, resolveReferenceMedia } from './sa
 import { recordGenerationProviderRequest } from '../repositories/generationStateRepository.js';
 import { extraReferenceImages, isFrameTask } from './videoTaskType.js';
 import { createSeedanceAutoTrust, realPersonContentIndexes } from './seedanceAutoTrust.js';
+import { createTencentVideoMaterialService } from './tencentVideoMaterialService.js';
 import { PROVIDER_BILLING_CODE } from '../lib/providerBilling.js';
 
 const TERMINAL_FAILURES = new Set(['failed', 'cancelled', 'expired']);
@@ -20,6 +21,7 @@ const isTransientPollError = (error) => error?.code === 'BYTEPLUS_UNAVAILABLE' |
   || (Number(error?.status) >= 500 && error?.code !== PROVIDER_BILLING_CODE);
 // How many times one generation trusts what Seedance refused (or lost) and sends again.
 const TRUST_ROUNDS = 3;
+const isTencentVegaModel = model => /^(?:tencent\/)?(?:wand-vega-video-1\.5-pro|ep-ai4g9eov|seedance-2\.5)$/i.test(String(model || ''));
 
 function videoRequest(job, { referenceImages, frameImages, referenceVideos, referenceAudios = [] }) {
   const parameters = job.parameters || {};
@@ -56,9 +58,12 @@ function providerFailure(status) {
   const code = typeof status?.error_code === 'string' ? status.error_code : (typeof status?.error?.code === 'string' ? status.error.code : null);
   const detail = typeof status?.error === 'string' ? status.error : (typeof status?.error?.message === 'string' ? status.error.message : null);
   const hint = code && TASK_TYPE_HINTS[code];
+  const safeDetail = detail && detail.length <= 240 && !/api[_-]?key|bearer|authorization|secret/i.test(detail) ? detail : null;
   // `publicMessage` reaches the browser; the raw provider detail stays in logs.
   return Object.assign(new Error(`Video provider generation failed${code ? ` (${code})` : ''}${detail ? `: ${detail}` : ''}`), {
-    code: 'PROVIDER_GENERATION_FAILED', providerErrorCode: code, ...(hint ? { publicMessage: `${hint} (${code})` } : {}),
+    code: 'PROVIDER_GENERATION_FAILED',
+    providerErrorCode: code,
+    ...(hint ? { publicMessage: `${hint} (${code})` } : safeDetail ? { publicMessage: `Video generation failed: ${safeDetail}` } : {}),
   });
 }
 
@@ -66,6 +71,95 @@ function providerFailure(status) {
 // thumbnail failed this way). Enlarge those instead of failing the job.
 const SEEDANCE_MIN_PIXELS = 90_000;
 const SEEDANCE_MIN_SIDE = 300;
+const VIDEO_REF_MIN_SIDE = 320;
+const VIDEO_REF_MAX_RATIO = 2.4;
+
+export async function sanitizeImageBufferForVideoProvider(body) {
+  try {
+    const { default: sharp } = await import('sharp');
+    const meta = await sharp(body).metadata();
+    const width = Number(meta?.width || 0);
+    const height = Number(meta?.height || 0);
+    if (!(width > 0 && height > 0)) return { changed: false, buffer: body, contentType: 'image/jpeg' };
+    const ratio = width / height;
+    const unsupportedFormat = !['jpeg', 'jpg', 'png'].includes(String(meta.format || '').toLowerCase());
+    const hasTransparentAlpha = Boolean(meta.hasAlpha);
+    const tooSmall = width < 300 || height < 300;
+    const badRatio = ratio > VIDEO_REF_MAX_RATIO || ratio < 1 / VIDEO_REF_MAX_RATIO;
+    if (!unsupportedFormat && !hasTransparentAlpha && !tooSmall && !badRatio) {
+      return { changed: false, buffer: body, contentType: meta.format === 'png' ? 'image/png' : 'image/jpeg' };
+    }
+    let targetW = Math.max(width, VIDEO_REF_MIN_SIDE);
+    let targetH = Math.max(height, VIDEO_REF_MIN_SIDE);
+    if (targetW / targetH > 2.35) targetH = Math.max(VIDEO_REF_MIN_SIDE, Math.ceil(targetW / 2.2));
+    if (targetH / targetW > 2.35) targetW = Math.max(VIDEO_REF_MIN_SIDE, Math.ceil(targetH / 2.2));
+    const clean = await sharp(body)
+      .resize(targetW, targetH, {
+        fit: 'contain',
+        background: { r: 255, g: 255, b: 255, alpha: 1 },
+      })
+      .flatten({ background: '#ffffff' })
+      .jpeg({ quality: 92 })
+      .toBuffer();
+    return { changed: true, buffer: clean, contentType: 'image/jpeg', width: targetW, height: targetH };
+  } catch {
+    return { changed: false, buffer: body, contentType: 'image/jpeg' };
+  }
+}
+
+async function resolveSanitizedVideoImageRefs({ workspaceId, references, pool, storage, referenceStorage = storage }) {
+  if (!references?.length) return [];
+  const defaultUrls = await resolveReferenceMedia({
+    workspaceId,
+    references,
+    kind: 'image',
+    pool,
+    storage,
+    referenceStorage,
+  });
+  if (typeof storage?.get !== 'function' || typeof storage?.put !== 'function') return defaultUrls;
+  return Promise.all(references.map(async (reference, idx) => {
+    const fallbackUrl = defaultUrls[idx];
+    if (typeof reference !== 'string') return fallbackUrl;
+    try {
+      let sourceStorage = storage;
+      let sourceKey = null;
+      const legacyKey = legacyR2Key(reference);
+      if (legacyKey) {
+        sourceStorage = referenceStorage;
+        sourceKey = legacyKey;
+      } else {
+        const assetId = assetIdOf(reference);
+        if (!assetId) return fallbackUrl;
+        const r = await pool.query('SELECT storage_key FROM assets WHERE workspace_id = $1 AND id = $2 LIMIT 1', [workspaceId, assetId]);
+        sourceKey = r.rows[0]?.storage_key || null;
+      }
+      if (!sourceKey || typeof sourceStorage?.createDownloadUrl !== 'function' || typeof sourceStorage?.get !== 'function') {
+        return fallbackUrl;
+      }
+      const dl = await sourceStorage.createDownloadUrl({ key: sourceKey, expiresInSeconds: 300 });
+      const obj = await sourceStorage.get(dl?.url || dl);
+      const body = Buffer.from(obj?.body || []);
+      if (!body.length) return fallbackUrl;
+      const checked = await sanitizeImageBufferForVideoProvider(body);
+      if (!checked.changed) return fallbackUrl;
+
+      const cacheKey = `${workspaceId}/sanitized-video-ref/${createHash('sha256').update(sourceKey).digest('hex').slice(0, 32)}.jpg`;
+      if (typeof storage.createUploadUrl === 'function') {
+        const up = await storage.createUploadUrl({ key: cacheKey, contentType: 'image/jpeg' });
+        await storage.put(up?.url || up, checked.buffer, 'image/jpeg');
+      } else {
+        await storage.put(cacheKey, checked.buffer, 'image/jpeg');
+      }
+      const signed = await storage.createDownloadUrl({ key: cacheKey, expiresInSeconds: 24 * 60 * 60 });
+      const signedUrl = signed?.url || signed;
+      if (typeof signedUrl === 'string' && /^https:\/\//i.test(signedUrl)) return signedUrl;
+      return `data:image/jpeg;base64,${checked.buffer.toString('base64')}`;
+    } catch {
+      return fallbackUrl;
+    }
+  }));
+}
 
 export async function enlargeSmallReference(body, contentType) {
   if (!/^image\//i.test(contentType || '')) return null;
@@ -125,7 +219,7 @@ function seedanceRejection(error) {
   return Object.assign(error, { publicMessage });
 }
 
-export function createSaasVideoHandler({ pool, storage, referenceStorage = storage, providerRouter, findBytePlusAssetLink = findStoredBytePlusAssetLink, markBytePlusAssetLinkStale = markStoredBytePlusAssetLinkStale, env = process.env, createAsset = createGeneratedAsset, fetch: fetchImpl = globalThis.fetch, sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)), pollIntervalMs = 5_000, maxPolls = 120, recordProviderRequest = recordGenerationProviderRequest, onProviderUsage = null, autoTrust = null, adoptReference = adoptCanvasReference }) {
+export function createSaasVideoHandler({ pool, storage, referenceStorage = storage, providerRouter, findBytePlusAssetLink = findStoredBytePlusAssetLink, markBytePlusAssetLinkStale = markStoredBytePlusAssetLinkStale, env = process.env, createAsset = createGeneratedAsset, fetch: fetchImpl = globalThis.fetch, sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)), pollIntervalMs = 5_000, maxPolls = 120, recordProviderRequest = recordGenerationProviderRequest, onProviderUsage = null, autoTrust = null, adoptReference = adoptCanvasReference, ensureTencentMaterial }) {
   if (!pool || !storage || !providerRouter) throw new TypeError('pool, storage, and provider router are required');
   const buildRequest = async (job) => {
     let hasTrustedAsset = false;
@@ -133,6 +227,7 @@ export function createSaasVideoHandler({ pool, storage, referenceStorage = stora
     const projectName = env.BYTEPLUS_PROJECT_NAME?.trim() || 'default';
     const canvasProjectId = job.parameters?.canvasProjectId || 'workspace';
     const seedance = isDirectBytePlusSeedance(job.model, env);
+    const tencentVega = isTencentVegaModel(job.model);
     // A Canvas job uses its project's trust first, then the workspace trust auto trust creates.
     const findLink = async (workspaceId, assetId) => {
       const link = await findBytePlusAssetLink(pool, workspaceId, assetId, canvasProjectId);
@@ -177,17 +272,39 @@ export function createSaasVideoHandler({ pool, storage, referenceStorage = stora
       : (parameters.frameImages || []).filter((frame) => !referencedUrls.has(frame.url));
     const referenceUrls = (frameTask ? extraReferenceImages(parameters) : parameters.referenceImages) || [];
     const frameUrls = keptFrames.map((frame) => frame.url);
-    const referenceImages = await resolveReferenceImages({ ...resolution, referenceImages: referenceUrls });
-    const frameImages = await resolveReferenceImages({ ...resolution, referenceImages: frameUrls });
-    const referenceVideos = await resolveReferenceMedia({ workspaceId: job.workspace_id, references: parameters.referenceVideos, kind: 'video', pool, storage, referenceStorage });
-    const referenceAudios = await resolveReferenceMedia({ workspaceId: job.workspace_id, references: parameters.referenceAudios, kind: 'audio', pool, storage, referenceStorage });
+    // BytePlus Seedance resolves trusted `asset://` links or base64 data URLs; other direct video
+    // providers (Tencent Kling 4.0 / Wand Vega, MuleRouter Wan 3.0) receive 24h signed HTTPS R2 URLs
+    // with automatic sanitization (strips transparent PNG alpha, pads <300px or >2.4:1 wide logos!).
+    let referenceImages = seedance
+      ? await resolveReferenceImages({ ...resolution, referenceImages: referenceUrls })
+      : await resolveSanitizedVideoImageRefs({ workspaceId: job.workspace_id, references: referenceUrls, pool, storage, referenceStorage });
+    let frameImages = seedance
+      ? await resolveReferenceImages({ ...resolution, referenceImages: frameUrls })
+      : await resolveSanitizedVideoImageRefs({ workspaceId: job.workspace_id, references: frameUrls, pool, storage, referenceStorage });
+    let referenceVideos = await resolveReferenceMedia({ workspaceId: job.workspace_id, references: parameters.referenceVideos, kind: 'video', pool, storage, referenceStorage });
+    let referenceAudios = await resolveReferenceMedia({ workspaceId: job.workspace_id, references: parameters.referenceAudios, kind: 'audio', pool, storage, referenceStorage });
+    let hasTencentMaterial = false;
+    if (tencentVega) {
+      const ensure = ensureTencentMaterial || createTencentVideoMaterialService({ pool, storage, providerRouter });
+      const register = async (originals, resolved) => Promise.all((originals || []).map(async (reference, index) => {
+        const assetId = assetIdOf(reference);
+        if (!assetId) return resolved[index];
+        const materialUrl = await ensure({ workspaceId: job.workspace_id, assetId, sourceUrl: resolved[index] });
+        hasTencentMaterial = true;
+        return materialUrl;
+      }));
+      referenceImages = await register(referenceUrls, referenceImages);
+      frameImages = await register(frameUrls, frameImages);
+      referenceVideos = await register(parameters.referenceVideos, referenceVideos);
+      referenceAudios = await register(parameters.referenceAudios, referenceAudios);
+    }
     const frameJob = { ...job, parameters: { ...parameters, frameImages: keptFrames } };
     const request = videoRequest(frameJob, { referenceImages, frameImages, referenceVideos, referenceAudios });
     if (frameTask) request.frameTask = true;
     // BytePlus numbers the request content: [0] is the prompt, then reference images, then frames.
     const imageUrls = [...referenceUrls, ...frameUrls];
     const imageAssetIds = imageUrls.map(assetIdOf);
-    return { request: hasTrustedAsset ? markTrustedAssetRequest(request) : request, trustedMappings, imageUrls, imageAssetIds, seedance };
+    return { request: hasTrustedAsset || hasTencentMaterial ? markTrustedAssetRequest(request) : request, trustedMappings, imageUrls, imageAssetIds, seedance };
   };
 
   const submitToProvider = async (originalJob, observe) => {
@@ -209,7 +326,7 @@ export function createSaasVideoHandler({ pool, storage, referenceStorage = stora
           const assetId = await adoptReference({ pool, storage, referenceStorage, workspaceId, reference: url, create });
           if (assetId) swaps.set(url, `/api/assets/${assetId}/download`);
         } catch (error) {
-          console.error('[seedance-trust] could not copy a Canvas reference', job.id, error?.message);
+          console.error('[video-reference] could not import a Canvas reference', job.id, error?.message);
         }
       }
       if (!swaps.size) return;
@@ -219,9 +336,19 @@ export function createSaasVideoHandler({ pool, storage, referenceStorage = stora
         ...parameters,
         ...(parameters.referenceImages ? { referenceImages: parameters.referenceImages.map(swap) } : {}),
         ...(parameters.frameImages ? { frameImages: parameters.frameImages.map((frame) => ({ ...frame, url: swap(frame.url) })) } : {}),
+        ...(parameters.referenceVideos ? { referenceVideos: parameters.referenceVideos.map(swap) } : {}),
+        ...(parameters.referenceAudios ? { referenceAudios: parameters.referenceAudios.map(swap) } : {}),
       } };
       built = await buildRequest(job);
     };
+    if (isTencentVegaModel(job.model)) {
+      await adopt([
+        ...(job.parameters?.referenceImages || []),
+        ...(job.parameters?.frameImages || []).map((frame) => frame.url),
+        ...(job.parameters?.referenceVideos || []),
+        ...(job.parameters?.referenceAudios || []),
+      ], true);
+    }
     // A Canvas upload copied after an earlier refusal goes as that copy, so it is trusted up front.
     if (trust) await adopt(built.imageUrls, false);
     // Images trusted for this generation (a refusal of one of them is not retried).

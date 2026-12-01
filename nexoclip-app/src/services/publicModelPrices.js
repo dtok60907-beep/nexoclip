@@ -9,11 +9,8 @@ const range = (from, to) => Array.from({ length: to - from + 1 }, (_, i) => from
 
 // name, provider model id as priced by the app, and the options the Studio offers.
 export const PUBLIC_VIDEO_MODELS = [
-  // Direct BytePlus Seedance 2.5: 4–30 s at 480p, 720p, or 1080p.
-  { id: 'seedance-2.5', name: 'Seedance 2.5', model: 'bytedance/seedance-2.5', resolutions: ['480p', '720p', '1080p'], durations: range(4, 30) },
-  { id: 'seedance-2.0', name: 'Seedance 2.0', model: 'bytedance/seedance-2.0', resolutions: ['480p', '720p', '1080p'], durations: range(4, 15) },
-  { id: 'seedance-2.0-fast', name: 'Seedance 2.0 Fast', model: 'bytedance/seedance-2.0-fast', resolutions: ['480p', '720p'], durations: range(4, 15) },
-  { id: 'seedance-2.0-mini', name: 'Seedance 2.0 Mini', model: 'bytedance/seedance-2.0-mini', resolutions: ['480p', '720p'], durations: range(4, 15) },
+  // Tencent WAND Vega 1.5 Pro, shown to customers as Seedance 2.5.
+  { id: 'seedance-2.5', name: 'Seedance 2.5', model: 'tencent/wand-vega-video-1.5-pro', resolutions: ['480p', '720p', '1080p'], durations: range(4, 30) },
   { id: 'veo-3.1', name: 'Veo 3.1', model: 'google/veo-3.1', resolutions: ['1080p'], durations: [8], audio: true },
   { id: 'veo-3.1-fast', name: 'Veo 3.1 Fast', model: 'google/veo-3.1-fast', resolutions: ['1080p'], durations: [8], audio: true },
   { id: 'veo-3.1-lite', name: 'Veo 3.1 Lite', model: 'google/veo-3.1-lite', resolutions: ['1080p'], durations: [8], audio: true },

@@ -16,56 +16,77 @@ import { LoaderGooeyBlobs } from './ui/loader-gooey-blobs';
 
 const PRIMARY_TABS = [
   { id: 'all', label: 'All Templates' },
-  { id: 'ugc', label: 'UGC Video' },
-  { id: 'promo', label: 'Promo Video' },
-  { id: 'film', label: 'Film & Drama' },
-  { id: 'motion', label: '3D & VFX' },
+  { id: 'ugc', label: 'UGC & Affiliate' },
+  { id: 'promo', label: 'F&B & Promo' },
+  { id: 'ads', label: 'Social & Cinematic Ads' },
+  { id: 'film', label: 'Micro Drama & Film' },
+  { id: 'motion', label: '3D, Anime & Music' },
 ];
 
 const USE_CASES_BY_TAB = {
   all: [
-    { id: 'all', label: 'All Use Cases' },
-    { id: 'ugc-commercial', label: 'UGC Ads' },
-    { id: 'cinematic-ads', label: 'Product Commercial' },
-    { id: 'affiliate-ugc', label: 'Affiliate Hooks' },
+    { id: 'all', label: 'All Categories' },
+    { id: 'ugc-commercial', label: 'UGC' },
+    { id: 'affiliate-ugc', label: 'Affiliate' },
     { id: 'ads-fnb', label: 'Food & Drink' },
-    { id: 'drama', label: 'Micro Drama' },
-    { id: '3d-animation', label: '3D Animation' },
-    { id: 'experimental-vfx', label: 'Sci-Fi & VFX' },
-    { id: 'music-videos', label: 'Music Film' },
+    { id: 'social-ads', label: 'Social Ads' },
+    { id: 'cinematic-ads', label: 'Cinematic Ads' },
+    { id: 'promo-brand', label: 'Brand & F&B Promo' },
+    { id: 'micro-drama', label: 'Micro Drama' },
+    { id: 'film-stories', label: 'Film & Stories' },
+    { id: 'animation-illustration', label: '3D & Animation' },
+    { id: 'anime', label: 'Anime' },
+    { id: 'music-videos', label: 'Music Video' },
+    { id: 'explainer', label: 'Explainer' },
   ],
   ugc: [
-    { id: 'all', label: 'All Use Cases' },
-    { id: 'ugc-commercial', label: 'Social Ad' },
-    { id: 'affiliate-ugc', label: 'Affiliate & Review' },
-    { id: 'ads-fnb', label: 'Food & Drink' },
+    { id: 'all', label: 'All UGC & Affiliate' },
+    { id: 'ugc-commercial', label: 'UGC' },
+    { id: 'affiliate-ugc', label: 'Affiliate' },
+    { id: 'social-ads', label: 'Social Ads' },
   ],
   promo: [
-    { id: 'all', label: 'All Use Cases' },
-    { id: 'cinematic-ads', label: 'Brand Commercial' },
-    { id: 'ads-fnb', label: 'F&B Promo' },
+    { id: 'all', label: 'All F&B & Promo' },
+    { id: 'ads-fnb', label: 'Food & Drink' },
+    { id: 'promo-brand', label: 'Brand & F&B Promo' },
+    { id: 'cinematic-ads', label: 'Cinematic Ads' },
+  ],
+  ads: [
+    { id: 'all', label: 'All Ads' },
+    { id: 'social-ads', label: 'Social Ads' },
+    { id: 'cinematic-ads', label: 'Cinematic Ads' },
+    { id: 'marketing-ads', label: 'Global Commercials' },
+    { id: 'explainer', label: 'Explainer' },
   ],
   film: [
-    { id: 'all', label: 'All Use Cases' },
-    { id: 'drama', label: 'Micro Drama' },
+    { id: 'all', label: 'All Film & Drama' },
+    { id: 'micro-drama', label: 'Micro Drama' },
+    { id: 'film-stories', label: 'Film & Stories' },
     { id: 'music-videos', label: 'Music Video' },
   ],
   motion: [
-    { id: 'all', label: 'All Use Cases' },
-    { id: '3d-animation', label: '3D & Animation' },
-    { id: 'experimental-vfx', label: 'Experimental VFX' },
+    { id: 'all', label: 'All 3D, Anime & Music' },
+    { id: 'animation-illustration', label: '3D & Animation' },
+    { id: 'anime', label: 'Anime' },
+    { id: 'music-videos', label: 'Music Video' },
+    { id: 'explainer', label: 'Explainer' },
   ],
 };
 
 const CATEGORY_LABEL = {
-  'ugc-commercial': 'UGC Video',
-  'cinematic-ads': 'Product Commercial',
-  'affiliate-ugc': 'Affiliate UGC',
+  'ugc-commercial': 'UGC',
+  'affiliate-ugc': 'Affiliate',
   'ads-fnb': 'Food & Drink',
-  'micro-drama-movie': 'Micro Drama',
-  'experimental-vfx': 'Sci-Fi & VFX',
-  '3d-animation': '3D & Motion',
-  'music-videos': 'Music Film',
+  'social-ads': 'Social Ads',
+  'cinematic-ads': 'Cinematic Ads',
+  'promo-brand': 'Promo Video',
+  'micro-drama': 'Micro Drama',
+  'marketing-ads': 'Commercial Ad',
+  'film-stories': 'Film & Stories',
+  'music-videos': 'Music Video',
+  'animation-illustration': '3D & Animation',
+  anime: 'Anime',
+  explainer: 'Explainer',
 };
 
 const TemplateCard = memo(function TemplateCard({ video, index, onOpen, prefersReducedMotion }) {
@@ -112,9 +133,9 @@ const TemplateCard = memo(function TemplateCard({ video, index, onOpen, prefersR
       }}
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
-      className="group flex flex-col text-left cursor-pointer focus:outline-none"
+      className="group mb-4 break-inside-avoid flex flex-col text-left cursor-pointer focus:outline-none"
     >
-      <div className="relative w-full aspect-[9/15] rounded-[14px] overflow-hidden bg-[#12131a] border border-[#e7e7f0] shadow-[0_2px_8px_rgba(16,16,28,0.04)] transition-all duration-200 group-hover:-translate-y-0.5 group-hover:border-[#c8c9d8] group-hover:shadow-[0_14px_30px_-10px_rgba(16,16,28,0.16)]">
+      <div className={`relative w-full ${video.isPortrait ? 'aspect-[9/16]' : 'aspect-video'} rounded-[14px] overflow-hidden bg-[#12131a] border border-[#e7e7f0] shadow-[0_2px_8px_rgba(16,16,28,0.04)] transition-all duration-200 group-hover:-translate-y-0.5 group-hover:border-[#c8c9d8] group-hover:shadow-[0_14px_30px_-10px_rgba(16,16,28,0.16)]`}>
         <img
           src={video.thumbnailUrl}
           alt={title}
@@ -186,21 +207,21 @@ export default function TemplatesHub({ onNavigate }) {
   const filteredVideos = useMemo(() => {
     const q = query.trim().toLowerCase();
     return PORTFOLIO_VIDEOS.filter((v) => {
-      if (primaryTab === 'ugc' && !['ugc-commercial', 'affiliate-ugc', 'ads-fnb'].includes(v.category)) return false;
-      if (primaryTab === 'promo' && !['cinematic-ads', 'ads-fnb'].includes(v.category)) return false;
-      if (primaryTab === 'film' && !DRAMA_CURATED_IDS.has(v.id) && !['micro-drama-movie', 'music-videos'].includes(v.category)) return false;
-      if (primaryTab === 'motion' && !['3d-animation', 'experimental-vfx'].includes(v.category)) return false;
+      if (primaryTab === 'ugc' && !['ugc-commercial', 'affiliate-ugc', 'social-ads'].includes(v.category)) return false;
+      if (primaryTab === 'promo' && !['ads-fnb', 'promo-brand', 'cinematic-ads'].includes(v.category)) return false;
+      if (primaryTab === 'ads' && !['social-ads', 'cinematic-ads', 'marketing-ads', 'explainer'].includes(v.category)) return false;
+      if (primaryTab === 'film' && !['micro-drama', 'film-stories', 'music-videos'].includes(v.category)) return false;
+      if (primaryTab === 'motion' && !['animation-illustration', 'anime', 'music-videos', 'explainer'].includes(v.category)) return false;
 
-      if (useCase === 'drama') {
-        if (!DRAMA_CURATED_IDS.has(v.id) && v.category !== 'micro-drama-movie') return false;
-      } else if (useCase !== 'all' && v.category !== useCase) {
+      if (useCase !== 'all' && v.category !== useCase) {
         return false;
       }
 
       if (!q) return true;
       const name = formatPortfolioName(v).toLowerCase();
       const cat = (CATEGORY_LABEL[v.category] || v.category || '').toLowerCase();
-      return name.includes(q) || cat.includes(q);
+      const model = String(v.model || '').toLowerCase();
+      return name.includes(q) || cat.includes(q) || model.includes(q);
     });
   }, [primaryTab, useCase, query]);
 
@@ -339,7 +360,7 @@ export default function TemplatesHub({ onNavigate }) {
               </button>
             </div>
           ) : (
-            <div className="mt-5 grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 pb-10">
+            <div className="mt-5 columns-1 sm:columns-2 md:columns-3 lg:columns-4 gap-4 pb-10">
               {filteredVideos.map((video, idx) => (
                 <TemplateCard
                   key={video.id}

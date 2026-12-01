@@ -14,16 +14,25 @@ export const dynamic = 'force-dynamic';
 
 export async function GET(request, { params }) {
   try {
-    const { workspace } = await requireMarketingTenant(request);
+    const { workspace, user } = await requireMarketingTenant(request);
     const { approvalId } = await params;
     const db = getPool();
 
-    const apprRes = await db.query(
+    let apprRes = await db.query(
       `SELECT * FROM marketing_approvals WHERE workspace_id = $1 AND id = $2 LIMIT 1`,
       [workspace.id, approvalId],
     );
+    if (!apprRes.rows[0] && user?.id) {
+      apprRes = await db.query(
+        `SELECT a.* FROM marketing_approvals a
+         JOIN workspace_members wm ON wm.workspace_id = a.workspace_id AND wm.user_id = $2
+         WHERE a.id = $1 LIMIT 1`,
+        [approvalId, user.id],
+      );
+    }
     const approval = apprRes.rows[0];
     if (!approval) return Response.json({ error: 'Approval card tidak ditemukan.' }, { status: 404 });
+    const effectiveWorkspaceId = approval.workspace_id || workspace.id;
 
     let relatedApprovals = [];
     let selectedProductIds = [];
@@ -33,12 +42,12 @@ export async function GET(request, { params }) {
           `SELECT * FROM marketing_approvals
            WHERE workspace_id = $1 AND thread_id = $2 AND id <> $3 AND status = 'completed'
            ORDER BY updated_at DESC LIMIT 8`,
-          [workspace.id, approval.thread_id, approval.id],
+          [effectiveWorkspaceId, approval.thread_id, approval.id],
         ),
         db.query(
           `SELECT selected_product_ids FROM marketing_threads
            WHERE workspace_id = $1 AND id = $2 LIMIT 1`,
-          [workspace.id, approval.thread_id],
+          [effectiveWorkspaceId, approval.thread_id],
         ),
       ]);
       relatedApprovals = sibRes.rows || [];
@@ -46,7 +55,7 @@ export async function GET(request, { params }) {
     }
 
     const ctx = await loadWorkspaceMarketingContext({
-      workspaceId: workspace.id,
+      workspaceId: effectiveWorkspaceId,
       selectedProductIds,
       includeBrand: true,
     });
@@ -64,16 +73,18 @@ export async function GET(request, { params }) {
       referenceText,
     });
 
+    const videoModel = new URL(request.url).searchParams.get('videoModel') || '';
     const seed = buildApprovalCanvasSeedPayload({
       approval,
       brandKit: ctx.brandKit,
       products: focusedProducts,
       relatedApprovals,
+      videoModel,
     });
     const durNum = parseInt(String(seed.duration || '8s'), 10) || 8;
     const [materializedFolders, optimizedPrompt] = await Promise.all([
       materializeCanvasSeedFolders({
-        workspaceId: workspace.id,
+        workspaceId: effectiveWorkspaceId,
         folders: seed.folders,
         db,
       }),
@@ -89,6 +100,12 @@ export async function GET(request, { params }) {
     ]);
     seed.folders = materializedFolders;
     seed.visualPrompt = weaveMentionsIntoPrompt(optimizedPrompt, seed.folders);
+    if (Array.isArray(seed.segments) && seed.segments.length > 1) {
+      seed.segments = seed.segments.map((seg) => ({
+        ...seg,
+        visualPrompt: weaveMentionsIntoPrompt(seg.visualPrompt || seed.visualPrompt, seed.folders),
+      }));
+    }
 
     return Response.json({ seed });
   } catch (error) {

@@ -22,6 +22,42 @@ test('durable video handler submits, polls, downloads, and persists a tenant ass
   assert.equal(puts.length, 1);
 });
 
+test('Tencent Vega references become reusable Tencent material ids before submission', async () => {
+  let submitted;
+  const handler = createSaasVideoHandler({
+    pool: {
+      async query() { return { rows: [{ storage_key: 'portrait.jpg', content_type: 'image/jpeg' }] }; },
+      async connect() { return { async query() { return { rows: [{ id: 'output-1' }] }; }, release() {} }; },
+    },
+    storage: {
+      async createDownloadUrl({ key }) { return { url: `https://cdn.example/${key}` }; },
+      async get() { return { body: Buffer.from('image'), contentType: 'image/jpeg' }; },
+      async createUploadUrl() { return { url: 'https://upload.example' }; },
+      async put() {},
+    },
+    providerRouter: {
+      async submitVideo(request) { submitted = request; return { id: 'tencent-job', provider: 'tencent' }; },
+      async pollVideo() { return { status: 'completed' }; },
+      async downloadVideo() { return { buffer: Buffer.from('video'), contentType: 'video/mp4' }; },
+    },
+    ensureTencentMaterial: async ({ workspaceId, assetId, sourceUrl }) => {
+      assert.equal(workspaceId, 'workspace-1');
+      assert.equal(assetId, 'asset-1');
+      assert.equal(sourceUrl, 'https://cdn.example/portrait.jpg');
+      return 'asset://vega-material-1';
+    },
+    createAsset: async () => ({ id: 'output-1' }),
+    sleep: async () => {},
+  });
+
+  await handler({
+    id: 'job-tencent', workspace_id: 'workspace-1', model: 'tencent/wand-vega-video-1.5-pro', prompt: 'portrait in motion',
+    parameters: { referenceImages: ['/api/assets/asset-1/download'], duration: 6, resolution: '480p' },
+  });
+  assert.deepEqual(submitted.referenceImages, ['asset://vega-material-1']);
+  assert.equal(isTrustedAssetRequest(submitted), true);
+});
+
 function trustedHandler({ links = {}, exactMatches = {}, model = 'bytedance/seedance-2.5', env = {}, assets = {}, submitError } = {}) {
   const submitted = [];
   const downloads = [];

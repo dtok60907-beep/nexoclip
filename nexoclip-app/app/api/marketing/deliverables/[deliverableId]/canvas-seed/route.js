@@ -27,10 +27,12 @@ export async function GET(request, { params }) {
       selectedProducts: ctx.selectedProducts,
       referenceText: `${deliverable.title || ''} ${deliverable.hook || ''} ${deliverable.angle || ''} ${deliverable.script_json?.visualPrompt || ''}`,
     });
+    const videoModel = new URL(request.url).searchParams.get('videoModel') || '';
     const seed = buildCanvasSeedPayload({
       deliverable,
       brandKit: ctx.brandKit,
       products: focusedProducts,
+      videoModel,
     });
     const [materializedFolders, optimizedPrompt] = await Promise.all([
       materializeCanvasSeedFolders({

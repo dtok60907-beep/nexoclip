@@ -41,6 +41,9 @@ ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1
 COPY --from=deps --chown=1001:1001 /app/node_modules ./node_modules
 COPY --chown=1001:1001 nexoclip-app/package.json ./package.json
 COPY --chown=1001:1001 nexoclip-app/src ./src
+COPY --chown=1001:1001 nexoclip-app/components/motion ./components/motion
+COPY --chown=1001:1001 nexoclip-app/public/motion-fonts ./public/motion-fonts
+RUN node --input-type=module -e "await Promise.all(['image','video','motion'].map(kind => import('./src/queue/' + kind + 'Worker.mjs')))"
 COPY --chown=1001:1001 nexoclip-app/scripts ./scripts
 USER 1001:1001
 
@@ -53,6 +56,7 @@ CMD ["node", "src/db/migrate.js"]
 FROM node:20-bookworm-slim AS web
 WORKDIR /app
 ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 HOSTNAME=0.0.0.0 PORT=3000
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg && rm -rf /var/lib/apt/lists/*
 COPY --from=builder --chown=1001:1001 /app/.next/standalone ./
 COPY --from=builder --chown=1001:1001 /app/.next/static ./.next/static
 COPY --from=builder --chown=1001:1001 /app/public ./public

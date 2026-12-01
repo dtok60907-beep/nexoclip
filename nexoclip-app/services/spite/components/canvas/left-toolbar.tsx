@@ -3,15 +3,6 @@
 import { confirmDialog } from '@/components/ui/dialog-host'
 import { withBasePath } from '@/lib/base-path'
 import { workspaceAssetDeleteUrl } from '@/lib/workspace-asset-delete'
-import {
-  applyBytePlusTrustState,
-  bytePlusTrustPollDelay,
-  mergeAssetPreservingBytePlusTrust,
-  type BytePlusTrustState,
-  requestBytePlusTrust,
-  shouldPollBytePlusTrust,
-  workspaceAssetIdFromUrl,
-} from '@/lib/byteplus-trust'
 import { useState, useRef, useEffect, useMemo, memo } from 'react'
 import { toast } from 'sonner'
 import useSWR from 'swr'
@@ -101,7 +92,6 @@ interface GeneratedAsset {
   // generations that came back from a stuck / timed-out job.
   recovered?: boolean
   created_at: string
-  byteplus_trust?: BytePlusTrustState
   // Set when the asset comes from a folder item whose r2_url is still the
   // legacy Canvas upload URL; identifies the workspace asset it maps to.
   workspaceAssetId?: string
@@ -161,7 +151,6 @@ export const LeftToolbar = memo(function LeftToolbar({
   const [historyFilter, setHistoryFilter] = useState<'all' | 'image' | 'video' | 'audio' | 'uploads'>('all')
   const [historySearch, setHistorySearch] = useState('')
   const [selectedGenAsset, setSelectedGenAsset] = useState<GeneratedAsset | null>(null)
-  const [documentVisible, setDocumentVisible] = useState(true)
   // What the expanded panel's main area is showing. The sidebar drives this.
   type ExpandedView =
     | { kind: 'history' }
@@ -290,81 +279,15 @@ export const LeftToolbar = memo(function LeftToolbar({
   const characterFolders = useMemo(() => folders.filter(f => f.type === 'character'), [folders])
   const propFolders = useMemo(() => folders.filter(f => f.type === 'prop'), [folders])
   const locationFolders = useMemo(() => folders.filter(f => f.type === 'location'), [folders])
-  
-  useEffect(() => {
-    const updateVisibility = () => setDocumentVisible(!document.hidden)
-    updateVisibility()
-    document.addEventListener('visibilitychange', updateVisibility)
-    return () => document.removeEventListener('visibilitychange', updateVisibility)
-  }, [])
 
-  // Keep selectedGenAsset in sync with latest data from SWR
   useEffect(() => {
     setSelectedGenAsset(current => {
       if (!current) return current
       const updated = generatedAssets.find(asset => asset.id === current.id)
-      if (!updated || updated === current) return current
-      const merged = mergeAssetPreservingBytePlusTrust(current, updated)
-      // Same content, new object: keep the current one so nothing re-renders.
-      return JSON.stringify(merged) === JSON.stringify(current) ? current : merged
+      return !updated || JSON.stringify(updated) === JSON.stringify(current) ? current : updated
     })
   }, [generatedAssets])
-
-  const setTrustState = (assetId: string, state: BytePlusTrustState, revalidate = false) => {
-    setSelectedGenAsset(current => current?.id === assetId
-      ? { ...current, byteplus_trust: state }
-      : current)
-    mutateAssets(current => applyBytePlusTrustState(current, assetId, state), { revalidate })
-  }
-
-  useEffect(() => {
-    const asset = selectedGenAsset
-    const state = asset?.byteplus_trust ?? { status: 'not_trusted' as const }
-    if (!shouldPollBytePlusTrust({
-      documentVisible,
-      detailVisible: historyOpen && Boolean(asset),
-      type: asset?.type,
-      status: state.status,
-    })) return
-
-    const resolvedAssetId = asset!.workspaceAssetId || workspaceAssetIdFromUrl(asset!.r2_url)
-    if (!resolvedAssetId) return
-    const providerAssetId = resolvedAssetId
-    const localAssetId = asset!.id
-    let cancelled = false
-    let attempt = 0
-    let timeout = window.setTimeout(poll, bytePlusTrustPollDelay(attempt))
-    async function poll() {
-      let next: BytePlusTrustState
-      try {
-        next = await requestBytePlusTrust(providerAssetId, 'GET', fetch, projectId)
-      } catch {
-        next = { status: 'failed' }
-      }
-      if (cancelled) return
-      setTrustState(localAssetId, next, next.status !== 'processing')
-      if (next.status === 'processing') {
-        attempt += 1
-        timeout = window.setTimeout(poll, bytePlusTrustPollDelay(attempt))
-      }
-    }
-    return () => {
-      cancelled = true
-      window.clearTimeout(timeout)
-    }
-  }, [documentVisible, historyOpen, projectId, selectedGenAsset?.id, selectedGenAsset?.r2_url, selectedGenAsset?.workspaceAssetId, selectedGenAsset?.type, selectedGenAsset?.byteplus_trust?.status, mutateAssets])
-
-  useEffect(() => {
-    const asset = selectedGenAsset
-    const workspaceAssetId = asset?.workspaceAssetId || workspaceAssetIdFromUrl(asset?.r2_url)
-    if (!asset || asset.type !== 'image' || !workspaceAssetId) return
-    let cancelled = false
-    requestBytePlusTrust(workspaceAssetId, 'GET', fetch, projectId)
-      .then(state => { if (!cancelled) setTrustState(asset.id, state) })
-      .catch(() => {})
-    return () => { cancelled = true }
-  }, [projectId, selectedGenAsset?.id, selectedGenAsset?.r2_url, selectedGenAsset?.workspaceAssetId, selectedGenAsset?.type])
-
+  
   // Listen for asset status changes (from canvas node deletion)
   useEffect(() => {
     const handleAssetStatusChange = () => mutateAssets()

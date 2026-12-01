@@ -1,4 +1,18 @@
 const DIRECT_MODEL_MAP = new Map([
+  // Tencent Cloud TokenHub direct video models (Kling 4.0 & Wand Vega 1.5 Pro).
+  ['kling-video-v4', { provider: 'tencent', model: 'ep-vbgrgxps', endpointEnv: 'TOKENHUB_KLING_V4_ENDPOINT', fallbackModel: 'ep-vbgrgxps' }],
+  ['tencent/kling-video-v4', { provider: 'tencent', model: 'ep-vbgrgxps', endpointEnv: 'TOKENHUB_KLING_V4_ENDPOINT', fallbackModel: 'ep-vbgrgxps' }],
+  ['ep-vbgrgxps', { provider: 'tencent', model: 'ep-vbgrgxps', endpointEnv: 'TOKENHUB_KLING_V4_ENDPOINT', fallbackModel: 'ep-vbgrgxps' }],
+  ['wand-vega-video-1.5-pro', { provider: 'tencent', model: 'ep-ai4g9eov', endpointEnv: 'TOKENHUB_VEGA_VIDEO_ENDPOINT', fallbackModel: 'ep-ai4g9eov' }],
+  ['tencent/wand-vega-video-1.5-pro', { provider: 'tencent', model: 'ep-ai4g9eov', endpointEnv: 'TOKENHUB_VEGA_VIDEO_ENDPOINT', fallbackModel: 'ep-ai4g9eov' }],
+  ['seedance-2.5', { provider: 'tencent', model: 'ep-ai4g9eov', endpointEnv: 'TOKENHUB_VEGA_VIDEO_ENDPOINT', fallbackModel: 'ep-ai4g9eov' }],
+  ['tencent/seedance-2.5', { provider: 'tencent', model: 'ep-ai4g9eov', endpointEnv: 'TOKENHUB_VEGA_VIDEO_ENDPOINT', fallbackModel: 'ep-ai4g9eov' }],
+  ['bytedance/seedance-2.5', { provider: 'tencent', model: 'ep-ai4g9eov', endpointEnv: 'TOKENHUB_VEGA_VIDEO_ENDPOINT', fallbackModel: 'ep-ai4g9eov' }],
+  ['ep-ai4g9eov', { provider: 'tencent', model: 'ep-ai4g9eov', endpointEnv: 'TOKENHUB_VEGA_VIDEO_ENDPOINT', fallbackModel: 'ep-ai4g9eov' }],
+  // Tencent Cloud TokenHub direct Seedream image model (Seedream 5.0 Pro).
+  ['tencent/seedream-5.0-pro', { provider: 'tencent', model: 'ep-u7ss2xgp', endpointEnv: 'TOKENHUB_SEEDREAM_IMAGE_ENDPOINT', fallbackModel: 'ep-u7ss2xgp' }],
+  ['tencent/seedream-4.5', { provider: 'tencent', model: 'ep-u7ss2xgp', endpointEnv: 'TOKENHUB_SEEDREAM_IMAGE_ENDPOINT', fallbackModel: 'ep-u7ss2xgp' }],
+  ['ep-u7ss2xgp', { provider: 'tencent', model: 'ep-u7ss2xgp', endpointEnv: 'TOKENHUB_SEEDREAM_IMAGE_ENDPOINT', fallbackModel: 'ep-u7ss2xgp' }],
   // MuleRouter model IDs from the public model catalog. The adapter keeps the
   // vendor route configurable because MuleRouter can expose the same model ID
   // under a different vendor namespace.
@@ -12,6 +26,23 @@ const DIRECT_MODEL_MAP = new Map([
   ['berry-1.0-turbo-pro', { provider: 'mulerouter', model: 'berry-1.0-turbo-pro' }],
   ['z-image-spicy-pro', { provider: 'mulerouter', model: 'z-image-spicy-pro' }],
   ['qwen-image-edit-spicy', { provider: 'mulerouter', model: 'qwen-image-edit-spicy' }],
+  // Nano Banana & GPT Image 2 routed directly through MuleRouter (/vendors/google & /vendors/openai)
+  // so no direct Google or OpenAI API keys are required.
+  ['nano-banana', { provider: 'mulerouter', model: 'mulerouter/google/nano-banana' }],
+  ['nano-banana-pro', { provider: 'mulerouter', model: 'mulerouter/google/nano-banana-pro' }],
+  ['nano-banana-2', { provider: 'mulerouter', model: 'mulerouter/google/nano-banana-2' }],
+  ['nano-banana-2-lite', { provider: 'mulerouter', model: 'mulerouter/google/nano-banana-2-lite' }],
+  ['google/gemini-2.5-flash-image', { provider: 'mulerouter', model: 'mulerouter/google/nano-banana' }],
+  ['google/gemini-3-pro-image', { provider: 'mulerouter', model: 'mulerouter/google/nano-banana-pro' }],
+  ['google/gemini-3.1-flash-image', { provider: 'mulerouter', model: 'mulerouter/google/nano-banana-2' }],
+  ['google/gemini-3.1-flash-lite-image', { provider: 'mulerouter', model: 'mulerouter/google/nano-banana-2-lite' }],
+  ['gemini-2.5-flash-image', { provider: 'mulerouter', model: 'mulerouter/google/nano-banana' }],
+  ['gemini-3-pro-image', { provider: 'mulerouter', model: 'mulerouter/google/nano-banana-pro' }],
+  ['gemini-3.1-flash-image', { provider: 'mulerouter', model: 'mulerouter/google/nano-banana-2' }],
+  ['gemini-3.1-flash-lite-image', { provider: 'mulerouter', model: 'mulerouter/google/nano-banana-2-lite' }],
+  ['gpt-image-2', { provider: 'mulerouter', model: 'mulerouter/openai/gpt-image-2' }],
+  ['openai/gpt-image-2', { provider: 'mulerouter', model: 'mulerouter/openai/gpt-image-2' }],
+  ['openai/gpt-5.4-image-2', { provider: 'mulerouter', model: 'mulerouter/openai/gpt-image-2' }],
   ['google-imagen4', { provider: 'google', model: 'imagen-4.0-generate-001' }],
   ['google-imagen4-fast', { provider: 'google', model: 'imagen-4.0-fast-generate-001' }],
   ['google-imagen4-ultra', { provider: 'google', model: 'imagen-4.0-ultra-generate-001' }],
@@ -45,7 +76,6 @@ const DIRECT_MODEL_MAP = new Map([
   ['bytedance/seedance-2.0-mini', { provider: 'byteplus', model: 'dreamina-seedance-2-0-mini-260615' }],
   ['openai/gpt-5-image', { provider: 'openai', model: 'gpt-image-1' }],
   ['openai/gpt-5-image-mini', { provider: 'openai', model: 'gpt-image-1-mini' }],
-  ['openai/gpt-5.4-image-2', { provider: 'openai', model: 'gpt-image-2' }],
   // OpenRouter only carries Sora 2 Pro (no plain/standard Sora tiers) and — as of this
   // writing — rejects it outright (403) regardless of whether an image reference is
   // attached, so this always falls through to OpenAI's own Video API.
@@ -72,6 +102,7 @@ const DIRECT_BYTEPLUS_SEEDANCE_MODELS = new Set([
 ]);
 
 const DIRECT_PREFIXES = [
+  ['tencent/', 'tencent'],
   ['mulerouter/', 'mulerouter'],
   // Wan models are exposed by MuleRouter under the Alibaba vendor route.
   // Keep the public model IDs namespaced for pricing/UI compatibility, but
@@ -109,8 +140,9 @@ export function createBytePlusEndpointNotConfiguredError(model, endpointEnv) {
 export function resolveDirectProviderModel(mapping, env = process.env) {
   if (!mapping?.endpointEnv) return mapping?.model;
   const endpoint = env[mapping.endpointEnv]?.trim();
-  if (!endpoint) throw createBytePlusEndpointNotConfiguredError(mapping.model, mapping.endpointEnv);
-  return endpoint;
+  if (endpoint) return endpoint;
+  if (mapping.fallbackModel) return mapping.fallbackModel;
+  throw createBytePlusEndpointNotConfiguredError(mapping.model, mapping.endpointEnv);
 }
 
 export function isDirectBytePlusSeedance(model, env = process.env) {

@@ -13,8 +13,10 @@ const require = createRequire(import.meta.url);
 useExtrasData({ icons: require('../../components/motion/draw/lucideIcons.json'), world: require('../../components/motion/draw/worldMap.json') });
 import { STORY_CAMERAS, THEMES, cleanStoryScene, drawStyleOf, paceOf } from '../../components/motion/draw/story.js';
 
-export const STORY_MODEL = 'anthropic/claude-sonnet-5.5';
-const OPENROUTER_URL = 'https://openrouter.ai/api/v1/chat/completions';
+export const STORY_MODEL = process.env.MOTION_STORY_MODEL || 'dola-seed-2-1-turbo-260628';
+const DEFAULT_BYTEPLUS_URL = 'https://ark.ap-southeast.bytepluses.com/api/v3';
+const DEFAULT_TOKENHUB_URL = 'https://tokenhub-intl.tencentcloudmaas.com/v1';
+const TOKENHUB_STORY_MODEL = 'kimi-k3.1-pro';
 const REQUEST_TIMEOUT_MS = 300_000;
 const BATCH = 4; // scenes per drawing request
 const TRIES = 2;
@@ -24,28 +26,34 @@ const wait = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
 let RETRY_DELAY_MS = 2000;
 export const setStoryRetryDelayForTests = (ms) => { RETRY_DELAY_MS = ms; };
 
-// One request to the model. The system part is marked for prompt caching (the drawing contract repeats per batch).
+// One request to the model (BytePlus Seed 2.1 Turbo primary, Tencent TokenHub Kimi K3.1 Pro fallback).
 // Returns { text, usage: { inputTokens, cachedInputTokens, outputTokens, costUsd } }.
 // `messages` (chat history, tool results) and `tools` (OpenAI-style function tools) are for the Motion chat agent;
 // the answer then also carries `toolCalls` and the assistant `message` to keep in the history.
 // `onText(soFar)` streams the answer's text as it is written (the chat shows it live).
 export async function callStoryModel({ system, user, messages = null, tools = null, maxTokens = 8000, onText = null, env = process.env, fetchImpl = fetch }) {
-  const apiKey = env.OPENROUTER_API_KEY;
+  const byteplusKey = env.BYTEPLUS_API_KEY;
+  const tokenHubKey = env.TOKENHUB_API_KEY || env.TENCENT_TOKENHUB_API_KEY;
+  const useBytePlus = Boolean(byteplusKey);
+  const apiKey = useBytePlus ? byteplusKey : tokenHubKey;
   if (!apiKey) throw Object.assign(new Error('Story AI is not configured'), { status: 503 });
+  const endpointUrl = useBytePlus
+    ? `${String(env.BYTEPLUS_BASE_URL || DEFAULT_BYTEPLUS_URL).replace(/\/+$/, '')}/chat/completions`
+    : `${String(env.TOKENHUB_BASE_URL || DEFAULT_TOKENHUB_URL).replace(/\/+$/, '')}/chat/completions`;
+  const model = useBytePlus ? (env.MOTION_STORY_MODEL || STORY_MODEL) : TOKENHUB_STORY_MODEL;
   let lastError;
   for (let attempt = 0; attempt < TRIES; attempt += 1) {
     if (attempt) await wait(RETRY_DELAY_MS);
     let response;
     try {
-      response = await fetchImpl(OPENROUTER_URL, {
+      response = await fetchImpl(endpointUrl, {
         method: 'POST',
-        headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json', 'X-Title': 'NexoClip Motion' },
+        headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          model: STORY_MODEL,
+          model,
           max_tokens: maxTokens,
-          usage: { include: true },
           messages: [
-            { role: 'system', content: [{ type: 'text', text: system, cache_control: { type: 'ephemeral' } }] },
+            { role: 'system', content: system },
             ...(messages || [{ role: 'user', content: user }]),
           ],
           ...(tools ? { tools, tool_choice: 'auto' } : {}),

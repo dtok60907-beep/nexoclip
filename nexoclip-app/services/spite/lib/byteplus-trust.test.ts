@@ -208,29 +208,8 @@ test('folder image details open without a workspace-list match', () => {
   assert.match(toolbarSource, /setSelectedGenAsset\(full \|\|/)
 })
 
-test('opening a canonical active asset revalidates provider trust instead of trusting cached state', () => {
-  const validationEffect = toolbarSource.slice(
-    toolbarSource.indexOf('const workspaceAssetId = asset?.workspaceAssetId || workspaceAssetIdFromUrl'),
-    toolbarSource.indexOf('// Listen for asset status changes'),
-  )
-  assert.match(validationEffect, /requestBytePlusTrust\(workspaceAssetId, 'GET', fetch, projectId\)/)
-  assert.doesNotMatch(validationEffect, /asset\.byteplus_trust \|\|/)
-})
-
-test('processing trust polling uses one recursive timeout with cleanup, not an overlapping interval', () => {
-  const pollingEffect = toolbarSource.slice(
-    toolbarSource.indexOf('if (!shouldPollBytePlusTrust'),
-    toolbarSource.indexOf('// Listen for asset status changes'),
-  )
-
-  assert.match(pollingEffect, /await requestBytePlusTrust/)
-  assert.match(pollingEffect, /window\.setTimeout\(poll, bytePlusTrustPollDelay\(attempt\)\)/)
-  assert.match(pollingEffect, /window\.clearTimeout\(timeout\)/)
-  assert.doesNotMatch(pollingEffect, /setInterval/)
-  assert.match(pollingEffect, /if \(cancelled\) return/)
-  assert.match(toolbarSource, /document\.addEventListener\('visibilitychange'/)
-  assert.match(toolbarSource, /document\.hidden/)
-  assert.match(pollingEffect, /bytePlusTrustPollDelay/)
+test('Canvas no longer polls or displays BytePlus trust for assets', () => {
+  assert.doesNotMatch(toolbarSource, /requestBytePlusTrust|byteplus_trust|bytePlusTrustPollDelay/)
 })
 
 test('asset revalidation does not erase a locally confirmed trust state', () => {

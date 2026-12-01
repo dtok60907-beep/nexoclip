@@ -1,4 +1,8 @@
-import { createOrGetWebhookEvent, markWebhookFailed, markWebhookProcessed } from '../repositories/billingRepository.js';
+import { createOrGetWebhookEvent, hasProviderPayment, markWebhookFailed, markWebhookProcessed } from '../repositories/billingRepository.js';
+
+export function hasBillingPayment(pool, providerKey, eventId) {
+  return hasProviderPayment(pool, providerKey, eventId);
+}
 
 export function createBillingWebhookService({ pool, verifier, handler }) {
   return {
@@ -11,11 +15,7 @@ export function createBillingWebhookService({ pool, verifier, handler }) {
       const client = await pool.connect();
       try {
         await client.query('BEGIN');
-        const { event, inserted } = await createOrGetWebhookEvent(client, { providerKey, eventId, eventType, payload });
-        if (!inserted && event.status === 'processed') {
-          await client.query('COMMIT');
-          return event;
-        }
+        await createOrGetWebhookEvent(client, { providerKey, eventId, eventType, payload });
         await client.query('COMMIT');
         try {
           await handler({ providerKey, eventId, eventType, payload });

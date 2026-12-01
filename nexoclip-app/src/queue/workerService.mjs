@@ -1,13 +1,21 @@
 import http from 'node:http';
 import { waitForMigrations } from '../db/migrate.js';
-import { createImageWorker } from './imageWorker.mjs';
-import { createVideoWorker } from './videoWorker.mjs';
-import { createMotionWorker } from './motionWorker.mjs';
 
 const kind = process.env.GENERATION_WORKER_KIND;
-const createWorker = kind === 'image' ? createImageWorker : kind === 'video' ? createVideoWorker : kind === 'motion' ? createMotionWorker : null;
-
-if (!createWorker) throw new Error('GENERATION_WORKER_KIND must be image, video or motion');
+let createWorker;
+switch (kind) {
+  case 'image':
+    ({ createImageWorker: createWorker } = await import('./imageWorker.mjs'));
+    break;
+  case 'video':
+    ({ createVideoWorker: createWorker } = await import('./videoWorker.mjs'));
+    break;
+  case 'motion':
+    ({ createMotionWorker: createWorker } = await import('./motionWorker.mjs'));
+    break;
+  default:
+    throw new Error('GENERATION_WORKER_KIND must be image, video or motion');
+}
 
 await waitForMigrations();
 const worker = await createWorker();

@@ -1,4 +1,5 @@
 .git
+.worktrees
 **/node_modules
 **/.next
 **/.venv
@@ -17,6 +18,36 @@
 
 # AI Director: keep the OpenAI key file and local projects out of every image.
 **/director.env
+nexoclip-app/services/OpenMontage/projects
+nexoclip-app/services/OpenMontage/.venv
+nexoclip-app/services/OpenMontage
+nexoclip-app/services/spite/free-ai-social-media-scheduler
+nexoclip-app/services
+nexoclip-app/tests
+nexoclip-app/docs
+nexoclip-app/.claude
+nexoclip-app/.pi
+nexoclip-app/.agents
+nexoclip-app/.playwright-mcp
+
+# The NexoClip Dockerfile only copies this app tree; keep sibling workspaces out of the build context.
+*
+!nexoclip-app/
+!nexoclip-app/**
+**/.git
+**/node_modules
+**/.env*
+!**/.env.example
+!**/.env.production.example
+**/.next
+**/.venv
+**/coverage
+**/dist
+**/release
+**/.turbo
+**/.cache
+**/*.log
+**/tsconfig.tsbuildinfo
 nexoclip-app/services/OpenMontage/projects
 nexoclip-app/services/OpenMontage/.venv
 nexoclip-app/services/OpenMontage

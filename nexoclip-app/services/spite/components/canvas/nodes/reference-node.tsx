@@ -4,6 +4,8 @@ import { Position, NodeProps, Handle } from '@xyflow/react'
 import { useParams } from 'next/navigation'
 import { Image as ImageIcon, UploadSimple, CircleNotch, VideoCamera, SpeakerHigh } from '@phosphor-icons/react'
 import { memo, useState, useEffect, useRef, useCallback, useSyncExternalStore } from 'react'
+import { toast } from 'sonner'
+import { withBasePath } from '@/lib/base-path'
 import { getLocalUploadPreview, subscribeLocalUploadPreviews } from '@/lib/local-upload-previews'
 import { NodePortDot, SimpleNodeToolbar } from './node-toolbar'
 import { ShotSelector } from './shot-selector'
@@ -25,6 +27,9 @@ function ReferenceNodeImpl({ id, data, selected }: NodeProps) {
   const { createNextShot, patchNodeData, replaceShot } = useCanvasCollaboration()
   const localPreview = useSyncExternalStore(subscribeLocalUploadPreviews, () => getLocalUploadPreview(id), () => undefined)
   const [thumbnail, setThumbnail] = useState<string | null>(resolveNodeMediaUrl(data as Record<string, unknown>) || localPreview || null)
+  const [imgBroken, setImgBroken] = useState(false)
+  const [quickUploading, setQuickUploading] = useState(false)
+  const quickFileInputRef = useRef<HTMLInputElement>(null)
   const [lightboxOpen, setLightboxOpen] = useState(false)
   const [folderModalOpen, setFolderModalOpen] = useState(false)
   const [folderType, setFolderType] = useState<'character' | 'prop' | 'location' | 'general'>('character')
@@ -32,8 +37,46 @@ function ReferenceNodeImpl({ id, data, selected }: NodeProps) {
   // Sync thumbnail from data prop
   useEffect(() => {
     const nextThumbnail = resolveNodeMediaUrl(data as Record<string, unknown>) || localPreview || null
-    if (nextThumbnail !== thumbnail) setThumbnail(nextThumbnail)
+    if (nextThumbnail !== thumbnail) {
+      setThumbnail(nextThumbnail)
+      setImgBroken(false)
+    }
   }, [data.thumbnail, data.workspaceAssetId, localPreview, thumbnail])
+
+  const handleQuickUpload = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0]
+    event.target.value = ''
+    if (!file || !projectId) return
+    if (!(await nodeLock.claim())) return
+    setQuickUploading(true)
+    try {
+      const formData = new FormData()
+      formData.append('file', file)
+      formData.append('name', String(data.label || file.name.replace(/\.[^/.]+$/, '')))
+      formData.append('category', 'general')
+      const res = await fetch(withBasePath(`/api/projects/${projectId}/assets/upload`), {
+        method: 'POST',
+        credentials: 'include',
+        body: formData,
+      })
+      const json = await res.json().catch(() => null)
+      const url = json?.asset?.r2_url || json?.url || ''
+      if (!res.ok || !url) throw new Error(json?.error || 'Gagal meng-upload aset')
+      setThumbnail(url)
+      setImgBroken(false)
+      patchNodeData(id, {
+        thumbnail: url,
+        ...(json?.asset?.id ? { assetId: String(json.asset.id) } : {}),
+        ...(json?.asset?.workspaceAssetId ? { workspaceAssetId: String(json.asset.workspaceAssetId) } : {}),
+      })
+      window.dispatchEvent(new Event('folders-changed'))
+      toast.success('Aset berhasil di-upload')
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Gagal meng-upload aset')
+    } finally {
+      setQuickUploading(false)
+    }
+  }
 
   // Reference nodes used to read/write `selectedShotId` while image and
   // video generator nodes used `shotId`. That field-name split made the
@@ -169,7 +212,14 @@ function ReferenceNodeImpl({ id, data, selected }: NodeProps) {
         }}
       >
         {/* Media area */}
-        {thumbnail ? (
+        <input
+          ref={quickFileInputRef}
+          type="file"
+          accept="image/*,video/*,audio/*"
+          onChange={handleQuickUpload}
+          className="hidden"
+        />
+        {thumbnail && !imgBroken ? (
           <div
             className="relative overflow-hidden rounded-[12px] bg-[#f4f4f6]"
             onDoubleClick={() => { if (thumbnail && !isUploading && !isAudio) setLightboxOpen(true) }}
@@ -202,18 +252,30 @@ function ReferenceNodeImpl({ id, data, selected }: NodeProps) {
                 loading="lazy"
                 decoding="async"
                 onLoad={(event) => fitToMedia(event.currentTarget.naturalWidth, event.currentTarget.naturalHeight)}
+                onError={() => setImgBroken(true)}
               />
             )}
-            {isUploading && (
+            {(isUploading || quickUploading) && (
               <div className="absolute inset-0 bg-black/50 flex items-center justify-center">
                 <CircleNotch size={24} className="text-white animate-spin" />
               </div>
             )}
           </div>
         ) : (
-          <div className="flex flex-col items-center justify-center gap-2 py-12 text-muted-foreground/40">
-            <ImageIcon size={28} />
-            <span className="text-xs">Drop image, video, or audio</span>
+          <div className="nodrag nopan flex flex-col items-center justify-center gap-2.5 rounded-[12px] border border-dashed border-amber-300/90 bg-amber-50/50 px-4 py-8 text-center">
+            <ImageIcon size={24} className="text-amber-500/80" />
+            <span className="text-[11px] font-medium text-zinc-600">
+              {imgBroken ? 'Gambar aset tidak tersedia' : 'Aset belum di-upload'}
+            </span>
+            <button
+              type="button"
+              disabled={quickUploading}
+              onClick={() => quickFileInputRef.current?.click()}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[#18181b] px-3 py-1.5 text-[11px] font-semibold text-white transition hover:bg-[#27272a] disabled:opacity-50"
+            >
+              {quickUploading ? <CircleNotch size={13} className="animate-spin" /> : <UploadSimple size={13} />}
+              {quickUploading ? 'Mengupload…' : 'Upload Aset'}
+            </button>
           </div>
         )}
 

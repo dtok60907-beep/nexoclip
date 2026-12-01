@@ -24,11 +24,8 @@ export function contractCredits(dealIdr, profitPercent, env = process.env) {
 }
 
 const VIDEO_EXAMPLES = [
-  ['Seedance 2.0 · 720p', 'bytedance/seedance-2.0', '720p'],
-  ['Seedance 2.0 · 1080p', 'bytedance/seedance-2.0', '1080p'],
-  ['Seedance 2.0 Fast · 720p', 'bytedance/seedance-2.0-fast', '720p'],
-  ['Seedance 2.5 · 720p', 'bytedance/seedance-2.5', '720p'],
-  ['Seedance 2.5 · 1080p', 'bytedance/seedance-2.5', '1080p'],
+  ['Seedance 2.5 · 720p', 'tencent/wand-vega-video-1.5-pro', '720p'],
+  ['Seedance 2.5 · 1080p', 'tencent/wand-vega-video-1.5-pro', '1080p'],
 ];
 const IMAGE_EXAMPLES = [
   ['Nano Banana Pro · 1K', () => estimateTokenImageCostUsd({ model: 'google/gemini-3-pro-image', prompt: '', parameters: {} })],

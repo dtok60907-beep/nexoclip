@@ -18,17 +18,28 @@ import {
 
 const DIRECTOR_SHOWCASE_CATEGORIES = [
   { id: 'all', label: 'All' },
-  { id: 'cinematic-ads', label: 'Cinematic Ads' },
   { id: 'ugc-commercial', label: 'UGC' },
   { id: 'affiliate-ugc', label: 'Affiliate' },
   { id: 'ads-fnb', label: 'Food & Drink' },
-  { id: 'drama', label: 'Drama' },
-  { id: '3d-animation', label: '3D & Anime' },
-  { id: 'experimental-vfx', label: 'Sci-Fi & VFX' },
+  { id: 'social-ads', label: 'Social Ads' },
+  { id: 'cinematic-ads', label: 'Cinematic Ads' },
+  { id: 'promo-brand', label: 'Promo' },
+  { id: 'micro-drama', label: 'Micro Drama' },
+  { id: 'animation-illustration', label: '3D & Animation' },
+  { id: 'anime', label: 'Anime' },
 ];
 
-const INTERLEAVE_CATEGORIES = ['ugc-commercial', 'cinematic-ads', 'affiliate-ugc', 'ads-fnb', '3d-animation'];
-const RAIL_LIMIT = 16;
+const INTERLEAVE_CATEGORIES = [
+  'ugc-commercial',
+  'affiliate-ugc',
+  'ads-fnb',
+  'social-ads',
+  'cinematic-ads',
+  'micro-drama',
+  'promo-brand',
+  'animation-illustration',
+];
+const RAIL_LIMIT = 24;
 
 const ShowcaseCard = memo(function ShowcaseCard({
   video,

@@ -1,11 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { formatSkillsForPrompt, listPublicMarketingSkills, pickMarketingSkills } from './marketingSkills.js';
+import { formatSkillsForPrompt, listPublicMarketingSkills, pickMarketingSkills, readMarketingSkill } from './marketingSkills.js';
 import { runMarketingAgentTurn } from './marketingAgent.js';
 
 test('pickMarketingSkills matches explicit skillId and auto-triggers by intent', () => {
   const all = listPublicMarketingSkills();
-  assert.equal(all.length, 9);
+  assert.equal(all.length, 10);
 
   const explicit = pickMarketingSkills({ message: 'Bantu dong', explicitSkillId: 'review-ads' });
   assert.equal(explicit[0].id, 'review-ads');
@@ -14,9 +14,14 @@ test('pickMarketingSkills matches explicit skillId and auto-triggers by intent',
   const ids = auto.map((s) => s.id);
   assert.ok(ids.includes('ad-clone'));
 
+  const multiClip = pickMarketingSkills({ message: 'Buatkan video UGC talking head durasi 40 detik pakai Kling 4.0' });
+  assert.ok(multiClip.some((s) => s.id === 'multi-clip-video'));
+
   const prompt = formatSkillsForPrompt(explicit);
   assert.match(prompt, /SLCT/);
   assert.match(prompt, /8-DIMENSION, 3-PERSONA/);
+  assert.match(readMarketingSkill('ugc-testimonial').guide, /Pick 1 Proven UGC Pattern/);
+  assert.equal(readMarketingSkill('not-a-skill'), null);
 });
 
 test('runMarketingAgentTurn dispatches storyboard, approval card, routine, and ad account audit tools', async () => {
