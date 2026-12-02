@@ -10,10 +10,11 @@ export async function POST(request) {
     const token = request.cookies.get(SESSION_COOKIE)?.value;
     if (!token) return Response.json({ error: 'Authentication required' }, { status: 401 });
     const session = await getCurrentSession(token);
-    if (!session?.user?.id) return Response.json({ error: 'Authentication required' }, { status: 401 });
+    const userId = session?.user_id || session?.user?.id;
+    if (!userId) return Response.json({ error: 'Authentication required' }, { status: 401 });
 
     const body = await request.json().catch(() => ({}));
-    const payout = await requestAffiliatePayout(session.user.id, body.amountIdr);
+    const payout = await requestAffiliatePayout(userId, body.amountIdr);
     return Response.json({ payout }, { status: 201 });
   } catch (err) {
     const status = err?.status || 500;

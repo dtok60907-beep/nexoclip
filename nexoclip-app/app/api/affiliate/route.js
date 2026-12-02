@@ -9,8 +9,9 @@ async function requireUser(request) {
   const token = request.cookies.get(SESSION_COOKIE)?.value;
   if (!token) throw Object.assign(new Error('Authentication required'), { status: 401 });
   const session = await getCurrentSession(token);
-  if (!session?.user?.id) throw Object.assign(new Error('Authentication required'), { status: 401 });
-  return session.user;
+  const userId = session?.user_id || session?.user?.id;
+  if (!userId) throw Object.assign(new Error('Authentication required'), { status: 401 });
+  return { id: userId, email: session?.email || session?.user?.email || '' };
 }
 
 export async function GET(request) {

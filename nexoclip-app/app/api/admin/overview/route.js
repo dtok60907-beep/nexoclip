@@ -12,8 +12,9 @@ export async function GET(request) {
     const token = request.cookies.get(SESSION_COOKIE)?.value;
     if (!token) return Response.json({ error: 'Authentication required' }, { status: 401 });
     const session = await getCurrentSession(token);
-    if (!session?.user?.id) return Response.json({ error: 'Authentication required' }, { status: 401 });
-    if (!isPlatformOperator(session.user.id)) throw operatorError();
+    const userId = session?.user_id || session?.user?.id;
+    if (!userId) return Response.json({ error: 'Authentication required' }, { status: 401 });
+    if (!isPlatformOperator(userId)) throw operatorError();
 
     const pool = getPool();
     const [
