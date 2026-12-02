@@ -4,11 +4,20 @@ import {
   sessionCookieOptions,
 } from '../../../../src/lib/auth/session.js';
 import { registerUser } from '../../../../src/services/authService.js';
+import { AFFILIATE_COOKIE, recordAffiliateReferral } from '../../../../src/services/affiliateService.js';
 
 export async function POST(request) {
   try {
     const body = await request.json();
     const result = await registerUser(body);
+    const refCode = request.cookies.get(AFFILIATE_COOKIE)?.value || body?.refCode || '';
+    if (refCode && result?.user?.id) {
+      await recordAffiliateReferral({
+        refCode,
+        userId: result.user.id,
+        workspaceId: result.workspace?.id || null,
+      }).catch(() => {});
+    }
     const response = NextResponse.json({
       user: result.user,
       workspace: result.workspace,

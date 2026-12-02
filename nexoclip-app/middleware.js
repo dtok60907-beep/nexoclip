@@ -75,8 +75,18 @@ export function middleware(request) {
         return NextResponse.redirect(new URL('/studio/home', request.url));
     }
 
-    // Add security headers to all responses
-    return addSecurityHeaders(NextResponse.next());
+    // Add security headers to all responses (+ capture 30-day ?ref= affiliate attribution cookie)
+    const response = addSecurityHeaders(NextResponse.next());
+    const refParam = url.searchParams.get('ref');
+    if (refParam && /^[a-z0-9_-]{3,24}$/i.test(refParam.trim())) {
+        response.cookies.set('nexo_ref', refParam.trim().toLowerCase(), {
+            path: '/',
+            maxAge: 30 * 24 * 60 * 60,
+            sameSite: 'lax',
+            httpOnly: false,
+        });
+    }
+    return response;
 }
 
 // Match all paths for security headers. Exclude Next.js internal paths, the

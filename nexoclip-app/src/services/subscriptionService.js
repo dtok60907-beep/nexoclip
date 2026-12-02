@@ -2,6 +2,7 @@ import { getPool } from '../db/pool.js';
 import { meldapayClient } from '../lib/billing/meldapayClient.js';
 import { pakasirClient } from '../lib/billing/pakasirClient.js';
 import { appendCreditEntryInTransaction } from './creditService.js';
+import { recordAffiliateCommissionInTransaction } from './affiliateService.js';
 import { findSubscriptionPlan, firstPaymentPromo, promoPrice, SUBSCRIPTION_PLANS, subscriptionsEnabled } from './subscriptionPlans.js';
 import { newOrderId } from './topupService.js';
 import { sendSubscriptionReminders } from './subscriptionReminderService.js';
@@ -301,6 +302,16 @@ export function createSubscriptionService({ pool = null, gateway = meldapayClien
       if ((remote.order_id && remote.order_id !== locked.order_id) || Number(remote.amount) !== Number(locked.amount_idr)) throw fail('Payment does not match the subscription order', 409, 'SUBSCRIPTION_MISMATCH');
       if (remote.is_sandbox && !allowSandbox()) throw fail('Sandbox payments are not accepted', 409, 'SUBSCRIPTION_SANDBOX');
       await applyOrder(client, locked, Boolean(remote.is_sandbox));
+      if (!remote.is_sandbox) {
+        try {
+          await client.query('SAVEPOINT aff_commission_sp');
+          await recordAffiliateCommissionInTransaction(client, locked, { now: now() });
+          await client.query('RELEASE SAVEPOINT aff_commission_sp');
+        } catch (affErr) {
+          await client.query('ROLLBACK TO SAVEPOINT aff_commission_sp').catch(() => {});
+          console.warn('[affiliate-commission] skipped:', affErr?.message);
+        }
+      }
       return toPublicOrder((await client.query(
         "UPDATE subscription_orders SET status = 'completed', completed_at = $2, is_sandbox = $3, updated_at = now() WHERE id = $1 RETURNING *",
         [locked.id, remote.completed_at || now().toISOString(), Boolean(remote.is_sandbox)],

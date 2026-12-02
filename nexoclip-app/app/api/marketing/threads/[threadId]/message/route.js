@@ -1,13 +1,28 @@
+import { randomUUID } from 'node:crypto';
 import { requireMarketingTenant, marketingErrorResponse } from '../../../../../../src/lib/marketingAuth.js';
 import { getThread, updateThread } from '../../../../../../src/services/marketingArtifactsService.js';
-import { runMarketingAgentTurn } from '../../../../../../src/services/marketingAgent.js';
+import { MARKETING_MODEL, runMarketingAgentTurn } from '../../../../../../src/services/marketingAgent.js';
 import { getPool } from '../../../../../../src/db/pool.js';
+import { appendCreditEntry } from '../../../../../../src/services/creditService.js';
+import { storyboardTextCredits } from '../../../../../../src/services/storyboardTextPricing.js';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 export const maxDuration = 300;
 
-const FREE_CHAT_DAILY_LIMIT = Math.max(1, Number(process.env.FREE_MARKETING_CHAT_DAILY_LIMIT || 3));
+function minCreditsForLlm(llmModel) {
+  const m = String(llmModel || MARKETING_MODEL).trim().toLowerCase();
+  if (m.includes('kimi')) return { preflight: 5, floor: 3 };
+  return { preflight: 1, floor: 1 };
+}
+
+async function loadWorkspaceCreditBalance(workspaceId) {
+  const res = await getPool().query(
+    'SELECT balance FROM credit_accounts WHERE workspace_id = $1 LIMIT 1',
+    [workspaceId],
+  );
+  return Number(res.rows[0]?.balance ?? 0);
+}
 
 export async function POST(request, { params }) {
   let tenant;
@@ -32,40 +47,36 @@ export async function POST(request, { params }) {
     ? body.selectedProductIds
     : thread.selected_product_ids || [];
   const contextRefs = Array.isArray(body.contextRefs) ? body.contextRefs : [];
-
-  // Free-tier margin guardrail: workspaces with 0 credits (non-admin) get up to
-  // FREE_CHAT_DAILY_LIMIT messages per 24h and are locked to the default fast LLM.
-  const isAdmin = String(tenant.user?.role || '').toLowerCase() === 'admin';
-  const workspaceCredits = Number(tenant.workspace?.credits ?? 0);
-  const isFreeWorkspace = !isAdmin && workspaceCredits <= 0;
-  if (isFreeWorkspace) {
-    try {
-      const countRes = await getPool().query(
-        `SELECT COUNT(*)::int AS cnt
-         FROM marketing_messages
-         WHERE workspace_id = $1 AND role = 'user' AND created_at > NOW() - INTERVAL '24 hours'`,
-        [tenant.workspace.id],
-      );
-      if ((countRes.rows[0]?.cnt || 0) >= FREE_CHAT_DAILY_LIMIT) {
-        return Response.json(
-          {
-            error: `Batas ${FREE_CHAT_DAILY_LIMIT} pesan gratis harian AI Creative Marketing tercapai. Upgrade ke paket Starter atau Creator untuk akses penuh.`,
-            code: 'FREE_CHAT_LIMIT_REACHED',
-          },
-          { status: 402 },
-        );
-      }
-    } catch (limitErr) {
-      console.warn('[marketing-chat-limit] skipped check:', limitErr?.message);
-    }
-  }
-
-  const requestedLlm = typeof body.llmModel === 'string' && body.llmModel.trim() ? body.llmModel.trim() : null;
-  const llmModel = isFreeWorkspace ? null : requestedLlm;
+  const llmModel = typeof body.llmModel === 'string' && body.llmModel.trim() ? body.llmModel.trim() : null;
   const videoModel = typeof body.videoModel === 'string' && body.videoModel.trim() ? body.videoModel.trim() : 'seedance-2.5';
   const skillId = typeof body.skillId === 'string' && body.skillId.trim() ? body.skillId.trim() : null;
   const canvasSnapshot = body.canvasSnapshot && typeof body.canvasSnapshot === 'object' ? body.canvasSnapshot : null;
 
+  // Credit-based billing gate: every AI Creative Marketing turn uses workspace credits
+  // (admin accounts bypass the gate for demos/testing).
+  const isAdmin = String(tenant.user?.role || '').toLowerCase() === 'admin';
+  const { preflight: minRequiredCredits, floor: minChargeCredits } = minCreditsForLlm(llmModel);
+  let currentBalance = 0;
+  if (!isAdmin) {
+    try {
+      currentBalance = await loadWorkspaceCreditBalance(tenant.workspace.id);
+    } catch {
+      currentBalance = Number(tenant.workspace?.credits ?? 0);
+    }
+    if (currentBalance < minRequiredCredits) {
+      return Response.json(
+        {
+          error: `Saldo kredit tidak cukup untuk AI Creative Marketing (butuh minimal ${minRequiredCredits} kredit). Silakan aktifkan paket atau top up kredit terlebih dahulu.`,
+          code: 'INSUFFICIENT_CREDITS',
+          requiredCredits: minRequiredCredits,
+          currentCredits: currentBalance,
+        },
+        { status: 402 },
+      );
+    }
+  }
+
+  const turnId = randomUUID();
   const encoder = new TextEncoder();
   const stream = new ReadableStream({
     async start(controller) {
@@ -94,7 +105,58 @@ export async function POST(request, { params }) {
           canvasSnapshot,
           onEvent: send,
         });
-        send({ type: 'done', result });
+
+        let creditsCharged = 0;
+        let balanceAfter = currentBalance;
+        if (!isAdmin) {
+          try {
+            const usage = result?.usage || {};
+            const usedModel = usage.model || llmModel || MARKETING_MODEL;
+            let computedCredits = minChargeCredits;
+            let costUsd = null;
+            if (usage.inputTokens > 0 || usage.outputTokens > 0) {
+              const billed = await storyboardTextCredits({
+                model: usedModel,
+                inputTokens: Math.max(0, Math.round(usage.inputTokens || 0)),
+                outputTokens: Math.max(0, Math.round(usage.outputTokens || 0)),
+                cachedInputTokens: Math.min(
+                  Math.max(0, Math.round(usage.cachedInputTokens || 0)),
+                  Math.max(0, Math.round(usage.inputTokens || 0)),
+                ),
+              }).catch(() => null);
+              if (billed && billed.credits > 0) {
+                computedCredits = Math.max(minChargeCredits, billed.credits);
+                costUsd = billed.usd;
+              }
+            }
+            const freshBalance = await loadWorkspaceCreditBalance(tenant.workspace.id);
+            const toDebit = Math.round(Math.min(freshBalance, computedCredits) * 10) / 10;
+            if (toDebit > 0) {
+              const entry = await appendCreditEntry(getPool(), {
+                workspaceId: tenant.workspace.id,
+                amount: -toDebit,
+                reason: 'marketing_chat',
+                idempotencyKey: `mkt_chat:${turnId}`,
+                metadata: {
+                  threadId: thread.id,
+                  model: usedModel,
+                  inputTokens: usage.inputTokens || 0,
+                  cachedInputTokens: usage.cachedInputTokens || 0,
+                  outputTokens: usage.outputTokens || 0,
+                  calls: usage.calls || 0,
+                  costUsd,
+                },
+              });
+              creditsCharged = toDebit;
+              balanceAfter = Number(entry?.balance_after ?? Math.max(0, freshBalance - toDebit));
+              send({ type: 'credits_charged', credits: creditsCharged, balanceAfter });
+            }
+          } catch (chargeErr) {
+            console.error('[marketing-chat-credit-charge]', chargeErr?.message || chargeErr);
+          }
+        }
+
+        send({ type: 'done', result: { ...result, creditsCharged, balanceAfter } });
       } catch (error) {
         console.error('[marketing-agent-stream]', error);
         await updateThread(tenant.workspace.id, thread.id, { status: 'error' }).catch(() => {});

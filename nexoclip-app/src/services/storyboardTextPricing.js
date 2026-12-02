@@ -31,6 +31,12 @@ export const STORYBOARD_TEXT_PRICES = {
   // OpenDirector's configurable OPENAI_MODEL defaults to gpt-4o-mini.
   'gpt-4o': { input: 2.5 / 1e6, output: 10 / 1e6 },
   'gpt-4o-mini': { input: 0.15 / 1e6, output: 0.6 / 1e6 },
+  // Tencent Cloud TokenHub LLMs used by AI Creative Marketing:
+  'kimi-k3.1-pro': { input: 2 / 1e6, cached: 0.2 / 1e6, output: 10 / 1e6 },
+  'kimi-k3.1-pro-highspeed': { input: 4 / 1e6, cached: 0.2 / 1e6, output: 20 / 1e6 },
+  'hy4': { input: 0.834 / 1e6, cached: 0.042 / 1e6, output: 2.501 / 1e6 },
+  'hy4-flash': { input: 0.07 / 1e6, cached: 0.003 / 1e6, output: 0.281 / 1e6 },
+  'glm-5.3': { input: 0.8 / 1e6, cached: 0.08 / 1e6, output: 2.4 / 1e6 },
 };
 
 export function storyboardTextCostUsd({ model, inputTokens, outputTokens, cachedInputTokens = 0 }) {

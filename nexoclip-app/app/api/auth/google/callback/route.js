@@ -3,6 +3,7 @@ import { SESSION_COOKIE, sessionCookieOptions } from '../../../../../src/lib/aut
 import { publicAppOrigin } from '../../../../../src/lib/auth/sameOrigin.js';
 import { loginWithGoogle } from '../../../../../src/services/authService.js';
 import { isPlatformOperator } from '../../../../../src/services/economicsService.js';
+import { AFFILIATE_COOKIE, recordAffiliateReferral } from '../../../../../src/services/affiliateService.js';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -53,9 +54,18 @@ export function createGoogleCallbackHandler({ authenticate = loginWithGoogle, fe
       if (!email || profile.email_verified === false) throw new Error('Email not available or unverified');
       const displayName = profile.name || profile.given_name || null;
 
-      const { user, token, expiresAt } = await authenticate({ email, displayName });
+      const { user, workspace, token, expiresAt } = await authenticate({ email, displayName });
 
-      const destination = isPlatformOperator(user.id, env) ? '/admin/economics' : '/studio/home';
+      const refCode = request.cookies.get(AFFILIATE_COOKIE)?.value || '';
+      if (refCode && user?.id) {
+        await recordAffiliateReferral({
+          refCode,
+          userId: user.id,
+          workspaceId: workspace?.id || null,
+        }).catch(() => {});
+      }
+
+      const destination = isPlatformOperator(user.id, env) ? '/admin' : '/studio/home';
       const response = NextResponse.redirect(new URL(destination, origin));
       response.cookies.set(SESSION_COOKIE, token, { ...sessionCookieOptions(request), expires: new Date(expiresAt) });
       response.cookies.set('g_oauth_state', '', { path: '/', maxAge: 0 });

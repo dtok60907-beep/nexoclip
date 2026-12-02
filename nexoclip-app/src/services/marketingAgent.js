@@ -1262,6 +1262,10 @@ export async function runMarketingAgentTurn({
   let transcriptCalls = 0;
   let videoWatchCalls = 0;
   let finalReply = '';
+  const usageTotals = { inputTokens: 0, cachedInputTokens: 0, outputTokens: 0, calls: 0 };
+  const effectiveLlmModel = (typeof llmModel === 'string' && ALLOWED_LLM_MODELS.has(llmModel.trim()))
+    ? llmModel.trim()
+    : (env.MARKETING_AGENT_MODEL || MARKETING_MODEL);
 
   for (let stepIdx = 0; stepIdx < MAX_STEPS; stepIdx += 1) {
     const responseStep = {
@@ -1279,6 +1283,15 @@ export async function runMarketingAgentTurn({
       throw err;
     }
     emitStep({ ...responseStep, status: 'done' });
+    if (res?.usage && typeof res.usage === 'object') {
+      const pTok = Number(res.usage.prompt_tokens ?? res.usage.input_tokens ?? 0);
+      const cTok = Number(res.usage.completion_tokens ?? res.usage.output_tokens ?? 0);
+      const cachedTok = Number(res.usage.prompt_tokens_details?.cached_tokens ?? res.usage.cached_tokens ?? 0);
+      if (Number.isFinite(pTok) && pTok > 0) usageTotals.inputTokens += Math.round(pTok);
+      if (Number.isFinite(cTok) && cTok > 0) usageTotals.outputTokens += Math.round(cTok);
+      if (Number.isFinite(cachedTok) && cachedTok > 0) usageTotals.cachedInputTokens += Math.round(cachedTok);
+      usageTotals.calls += 1;
+    }
     llmMessages.push(res.rawMessage);
 
     if (!res.toolCalls.length) {
@@ -2139,5 +2152,9 @@ export async function runMarketingAgentTurn({
     clarifyingQuestions,
     storyboard: inlineStoryboard,
     messages: nextMessages,
+    usage: {
+      model: effectiveLlmModel,
+      ...usageTotals,
+    },
   };
 }
