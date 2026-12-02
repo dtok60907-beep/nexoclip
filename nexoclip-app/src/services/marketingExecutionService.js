@@ -69,7 +69,7 @@ const VIDEO_MODEL_SPECS = {
     maxDuration: 30,
     defaultDuration: 5,
     resolutions: ['720p', '1080p'],
-    defaultResolution: '1080p',
+    defaultResolution: '720p',
     supportsAudio: true,
   },
   'kling-4.0': {
@@ -80,7 +80,7 @@ const VIDEO_MODEL_SPECS = {
     maxDuration: 30,
     defaultDuration: 5,
     resolutions: ['720p', '1080p'],
-    defaultResolution: '1080p',
+    defaultResolution: '720p',
     supportsAudio: true,
   },
   'wand-vega-video-1.5-pro': {
@@ -91,7 +91,7 @@ const VIDEO_MODEL_SPECS = {
     maxDuration: 30,
     defaultDuration: 5,
     resolutions: ['720p', '1080p'],
-    defaultResolution: '1080p',
+    defaultResolution: '720p',
     supportsAudio: true,
   },
   'w3.0-video': {

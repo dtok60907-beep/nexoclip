@@ -820,6 +820,7 @@ async function callMarketingLlm({ system, messages, tools, modelOverride = null,
     rawMessage: {
       role: 'assistant',
       content: text || null,
+      ...(typeof msg.reasoning_content === 'string' && msg.reasoning_content ? { reasoning_content: msg.reasoning_content } : {}),
       ...(msg.tool_calls?.length ? { tool_calls: msg.tool_calls } : {}),
     },
     usage: body.usage || {},

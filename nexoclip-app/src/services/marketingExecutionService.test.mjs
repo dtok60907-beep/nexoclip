@@ -35,12 +35,12 @@ test('resolveMarketingVideoSpec maps UI slugs to real provider models and clamps
   const kling = resolveMarketingVideoSpec({ videoModel: 'kling-video-v4', duration: 99, aspectRatio: '16:9' });
   assert.equal(kling.model, 'tencent/kling-video-v4');
   assert.equal(kling.parameters.duration, 30);
-  assert.equal(kling.parameters.resolution, '1080p');
+  assert.equal(kling.parameters.resolution, '720p');
 
   const vega = resolveMarketingVideoSpec({ videoModel: 'wand-vega-video-1.5-pro', duration: 20 });
   assert.equal(vega.model, 'tencent/wand-vega-video-1.5-pro');
   assert.equal(vega.parameters.duration, 20);
-  assert.equal(vega.parameters.resolution, '1080p');
+  assert.equal(vega.parameters.resolution, '720p');
 
   const wan = resolveMarketingVideoSpec({ videoModel: 'w3.0-video', duration: 1 });
   assert.equal(wan.model, 'w3.0-video');
